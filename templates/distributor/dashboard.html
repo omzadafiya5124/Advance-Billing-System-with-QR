@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block title %}Distributor Dashboard (Protected Area) - Advance Billing System with QR{% endblock %}
+
+{% block body_class %}theme-distributor{% endblock %}
+
+{% block content %}
+<div class="dashboard-container">
+  <!-- Messages -->
+  {% if messages %}
+  <div class="messages-container">
+    {% for message in messages %}
+      <div class="alert alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
+        <span>{{ message }}</span>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="dashboard-card">
+    <div class="dashboard-header">
+      <div>
+        <h1 class="dashboard-title">Distributor Dashboard</h1>
+        <p class="brand-subtitle">Advance Billing System with QR &bull; Day 1 Initial Module</p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 1rem;">
+        <span class="user-badge">
+          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path>
+          </svg>
+          Distributor
+        </span>
+        <a href="{% url 'distributor_logout' %}" class="btn-logout" id="logout-btn">
+          <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+          </svg>
+          Logout
+        </a>
+      </div>
+    </div>
+
+    <div class="dashboard-content">
+      <p>Welcome, <strong>{{ user.username }}</strong>! You have successfully authenticated into the protected <strong>Distributor Area</strong>.</p>
+      
+      <div class="dashboard-meta">
+        <div class="meta-box">
+          <div class="meta-box-label">Distributor Account</div>
+          <div class="meta-box-value">{{ user.username }}</div>
+        </div>
+        <div class="meta-box">
+          <div class="meta-box-label">Email</div>
+          <div class="meta-box-value">{{ user.email|default:"Not specified" }}</div>
+        </div>
+        <div class="meta-box">
+          <div class="meta-box-label">Role</div>
+          <div class="meta-box-value">Distributor</div>
+        </div>
+        <div class="meta-box">
+          <div class="meta-box-label">Route Status</div>
+          <div class="meta-box-value" style="color: #6ee7b7;">Protected (/distributor/)</div>
+        </div>
+      </div>
+
+      <div style="background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 1.25rem; margin-top: 1.5rem;">
+        <h3 style="font-size: 0.95rem; margin-bottom: 0.5rem; color: #f1f5f9;">Day 1 Scope Notice</h3>
+        <p style="font-size: 0.85rem; color: #94a3b8;">
+          As instructed for Company Day 1 tasks, this is a clean placeholder destination page confirming successful authentication and role authorization. Billing, invoicing, QR code generation and distributor orders will be added in subsequent milestones.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

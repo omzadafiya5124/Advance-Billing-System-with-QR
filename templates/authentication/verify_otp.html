@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+
+{% block title %}Verify OTP - Advance Billing System with QR{% endblock %}
+
+{% block content %}
+<div class="auth-card">
+  <!-- Header / Branding -->
+  <div class="auth-header">
+    <div class="brand-badge">
+      <svg class="brand-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+      </svg>
+      {{ portal_display|default:"Identity Verification" }}
+    </div>
+    <h1 class="brand-title">Enter Verification Code</h1>
+    <p class="brand-subtitle">
+      A 6-digit one-time password has been issued to:
+    </p>
+    <div>
+      <span class="otp-identifier-pill">
+        <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"></path>
+        </svg>
+        {{ identifier }}
+      </span>
+    </div>
+  </div>
+
+  <!-- Messages / Error Validation Area -->
+  {% if messages %}
+  <div class="messages-container" role="alert" aria-live="polite">
+    {% for message in messages %}
+      <div class="alert alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
+        {% if message.tags == 'error' %}
+          <svg class="alert-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+        {% elif message.tags == 'warning' %}
+          <svg class="alert-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+          </svg>
+        {% else %}
+          <svg class="alert-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+        {% endif %}
+        <span>{{ message }}</span>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- OTP Verification Form -->
+  <form method="post" action="{% url 'verify_otp' %}" novalidate autocomplete="off" id="form-verify-otp">
+    {% csrf_token %}
+    <input type="hidden" name="otp_code" id="hidden_otp_code" value="">
+
+    <!-- 6-Digit Interactive OTP Grid -->
+    <div class="otp-box-section">
+      <label class="form-label" style="text-align: center; margin-bottom: 0.75rem;">Enter 6-Digit OTP</label>
+      <div class="otp-inputs-grid" aria-label="6 digit verification code">
+        <input type="text" class="otp-digit-box" maxlength="1" pattern="[0-9]" inputmode="numeric" autocomplete="one-time-code" name="otp_1" id="otp_1" autofocus>
+        <input type="text" class="otp-digit-box" maxlength="1" pattern="[0-9]" inputmode="numeric" name="otp_2" id="otp_2">
+        <input type="text" class="otp-digit-box" maxlength="1" pattern="[0-9]" inputmode="numeric" name="otp_3" id="otp_3">
+        <input type="text" class="otp-digit-box" maxlength="1" pattern="[0-9]" inputmode="numeric" name="otp_4" id="otp_4">
+        <input type="text" class="otp-digit-box" maxlength="1" pattern="[0-9]" inputmode="numeric" name="otp_5" id="otp_5">
+        <input type="text" class="otp-digit-box" maxlength="1" pattern="[0-9]" inputmode="numeric" name="otp_6" id="otp_6">
+      </div>
+      <p style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.5rem;">
+        Code expires in 5 minutes.
+      </p>
+    </div>
+
+    <!-- Verify OTP Submit Button -->
+    <button type="submit" class="btn-submit" id="btn-verify-otp">
+      <span>Verify OTP & Continue</span>
+      <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+      </svg>
+    </button>
+  </form>
+
+  <!-- Resend OTP Section with Cooldown Mechanism -->
+  <div class="resend-container" id="otp-resend-container" data-cooldown="{{ seconds_remaining|default:0 }}">
+    <p style="margin-bottom: 0.5rem;">Didn't receive the OTP?</p>
+    
+    <!-- Countdown Pill (Visible during cooldown) -->
+    <span class="resend-timer-badge" id="resend-countdown-display" {% if not seconds_remaining or seconds_remaining <= 0 %}style="display: none;"{% endif %}>
+      <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+      </svg>
+      Resend OTP in <strong class="seconds-count" style="margin-left: 2px;">{{ seconds_remaining|default:45 }}</strong>s
+    </span>
+
+    <!-- Active Resend Button (Enabled when cooldown hits 0) -->
+    <button 
+      type="button" 
+      class="btn-resend-active" 
+      id="btn-resend-otp" 
+      data-url="{% url 'resend_otp' %}"
+      {% if seconds_remaining and seconds_remaining > 0 %}style="display: none;" disabled{% endif %}
+    >
+      Resend OTP
+    </button>
+  </div>
+
+  <!-- Back to Login Link -->
+  <div class="auth-footer">
+    <p>
+      Wrong account? 
+      <a href="{% url 'forgot_password' %}">Change Identifier</a> &bull; 
+      <a href="{{ back_login_url|default:'/' }}">Back to Login</a>
+    </p>
+  </div>
+</div>
+{% endblock %}

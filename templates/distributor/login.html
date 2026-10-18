@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+
+{% block title %}Distributor Login - Advance Billing System with QR{% endblock %}
+
+{% block body_class %}theme-distributor{% endblock %}
+
+{% block content %}
+<div class="auth-card">
+  <!-- Header / Branding -->
+  <div class="auth-header">
+    <div class="brand-badge">
+      <svg class="brand-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path>
+      </svg>
+      Distributor Portal
+    </div>
+    <h1 class="brand-title">Distributor Sign In</h1>
+    <p class="brand-subtitle">Advance Billing System with QR</p>
+  </div>
+
+  <!-- Messages / Error Validation Area -->
+  {% if messages %}
+  <div class="messages-container" role="alert" aria-live="polite">
+    {% for message in messages %}
+      <div class="alert alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
+        {% if message.tags == 'error' %}
+          <svg class="alert-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+        {% elif message.tags == 'warning' %}
+          <svg class="alert-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+          </svg>
+        {% else %}
+          <svg class="alert-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+        {% endif %}
+        <span>{{ message }}</span>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- Login Form -->
+  <form method="post" action="{% url 'distributor_login' %}" novalidate autocomplete="off">
+    {% csrf_token %}
+    {% if request.GET.next %}
+      <input type="hidden" name="next" value="{{ request.GET.next }}">
+    {% endif %}
+
+    <!-- Username / Email Field -->
+    <div class="form-group">
+      <label for="username_or_email" class="form-label">Distributor ID or Email</label>
+      <div class="input-container">
+        <svg class="input-icon-left" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
+        </svg>
+        <input 
+          type="text" 
+          id="username_or_email" 
+          name="username_or_email" 
+          class="form-input" 
+          placeholder="distributor or dist@partner.com" 
+          value="{{ identifier|default:'' }}"
+          required
+          autofocus
+        >
+      </div>
+    </div>
+
+    <!-- Password Field -->
+    <div class="form-group">
+      <div class="form-helper-row">
+        <label for="password" class="form-label">Password</label>
+        <a href="{% url 'distributor_forgot_password' %}" class="link-forgot">Forgot Password?</a>
+      </div>
+      <div class="input-container">
+        <svg class="input-icon-left" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+        </svg>
+        <input 
+          type="password" 
+          id="password" 
+          name="password" 
+          class="form-input" 
+          placeholder="••••••••••••" 
+          required
+        >
+        <button 
+          type="button" 
+          class="toggle-password-btn" 
+          data-toggle="password" 
+          aria-label="Toggle password visibility"
+          title="Show/Hide password"
+        >
+          <!-- Eye Icon (visible by default) -->
+          <svg class="icon-eye" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+          </svg>
+          <!-- Eye Slash Icon (hidden by default) -->
+          <svg class="icon-eye-slash" style="display: none;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Submit Button -->
+    <button type="submit" class="btn-submit">
+      <span>Sign In to Distributor Portal</span>
+      <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
+      </svg>
+    </button>
+  </form>
+
+  <!-- Switch Portal Helper -->
+  <div class="auth-footer">
+    <p style="margin-bottom: 0.5rem;">Don't have an account? <a href="{% url 'distributor_register' %}">Create Distributor Account &rarr;</a></p>
+    <p>System Administrator? <a href="{% url 'admin_login' %}">Go to Admin Login &rarr;</a></p>
+  </div>
+</div>
+{% endblock %}

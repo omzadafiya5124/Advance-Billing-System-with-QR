@@ -1,0 +1,19 @@
+# Environment variables & sensitive credentials
+.env
+.env.local
+
+# Python / Django
+__pycache__/
+*.py[cod]
+*$py.class
+*.sqlite3
+db.sqlite3-journal
+
+# Logs
+*.log
+local_settings.py
+
+# IDEs
+.vscode/
+.idea/
+*.swp
