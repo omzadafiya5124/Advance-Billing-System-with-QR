@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ portal_title }} - Advance Billing System with QR</title>
+  <style>
+    @page {
+      size: {{ page_size|default:"A4" }};
+      margin: 14mm;
+    }
+    body {
+      font-family: Helvetica, Arial, sans-serif;
+      color: #1F1F1F;
+      font-size: 9.5pt;
+      line-height: 1.45;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .brand-pill {
+      background-color: #C65D00;
+      color: #FFFFFF;
+      font-weight: bold;
+      padding: 6px 12px;
+      display: inline-block;
+      font-size: 11pt;
+      margin-bottom: 6px;
+    }
+    .report-title {
+      font-size: 16pt;
+      font-weight: bold;
+      margin: 4px 0;
+    }
+    .meta-muted {
+      font-size: 8.5pt;
+      color: #6B7280;
+    }
+    .divider {
+      border-top: 2px solid #C65D00;
+      margin: 12px 0;
+    }
+    .summary-grid td {
+      border: 1px solid #E5E5E5;
+      background-color: #FAFAFA;
+      padding: 10px 12px;
+      width: 33.33%;
+    }
+    .summary-label {
+      font-size: 8pt;
+      text-transform: uppercase;
+      color: #6B7280;
+    }
+    .summary-value {
+      font-size: 13pt;
+      font-weight: bold;
+      color: #C65D00;
+      margin-top: 4px;
+    }
+    .report-table {
+      margin-top: 14px;
+      border: 1px solid #E5E5E5;
+    }
+    .report-table th {
+      background-color: #1F1F1F;
+      color: #FFFFFF;
+      padding: 7px 8px;
+      font-size: 8.5pt;
+      text-align: left;
+      border-bottom: 2px solid #C65D00;
+    }
+    .report-table td {
+      padding: 7px 8px;
+      font-size: 8.8pt;
+      border-bottom: 1px solid #E5E5E5;
+    }
+    .text-right {
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <table>
+    <tr>
+      <td style="width: 65%;">
+        <div class="brand-pill">ADVANCE BILLING SYSTEM WITH QR</div>
+        <div class="report-title">{{ portal_title }}</div>
+        <div class="meta-muted">
+          Date Range:
+          {% if start_date and end_date %}
+            <strong>{{ start_date|date:"d M Y" }}</strong> to <strong>{{ end_date|date:"d M Y" }}</strong>
+          {% else %}
+            All Dates
+          {% endif %}
+          &nbsp;|&nbsp; Status Filter: <strong>{{ status_label }}</strong>
+        </div>
+      </td>
+      <td style="width: 35%; text-align: right;" class="meta-muted">
+        Generated: {{ generated_at|date:"d M Y, h:i A" }}<br>
+        {% if generated_by %}Prepared by: {{ generated_by }}{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <div class="divider"></div>
+
+  <table class="summary-grid">
+    <tr>
+      <td>
+        <div class="summary-label">Total Invoices</div>
+        <div class="summary-value">{{ total_invoices }}</div>
+      </td>
+      <td>
+        <div class="summary-label">Amount Collected (Paid)</div>
+        <div class="summary-value">Rs. {{ amount_collected }}</div>
+      </td>
+      <td>
+        <div class="summary-label">Total Billed Value</div>
+        <div class="summary-value">Rs. {{ total_billed }}</div>
+      </td>
+    </tr>
+  </table>
+
+  <table class="report-table">
+    <thead>
+      <tr>
+        <th style="width: 18%;">Invoice #</th>
+        <th style="width: 22%;">Customer</th>
+        <th style="width: 26%;">Product Summary</th>
+        <th style="width: 12%;">Status</th>
+        <th style="width: 12%;" class="text-right">Total</th>
+        <th style="width: 10%;">Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for inv in invoices %}
+      <tr>
+        <td><strong>{{ inv.invoice_number }}</strong></td>
+        <td>{{ inv.customer.name }}</td>
+        <td>{{ inv.product_summary }}</td>
+        <td>{{ inv.get_status_display }}</td>
+        <td class="text-right">Rs. {{ inv.grand_total }}</td>
+        <td>{{ inv.issued_at|date:"d M Y" }}</td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="6" style="text-align: center; color: #6B7280; padding: 14px;">No invoices found in the selected date range.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>

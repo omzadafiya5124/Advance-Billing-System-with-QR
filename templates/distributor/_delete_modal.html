@@ -1,0 +1,25 @@
+<!-- Shared Confirmation Modal Popup for Delete Actions -->
+<div class="modal-backdrop" id="delete-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title" id="delete-modal-title">Confirm Deletion</h3>
+      <button type="button" class="alert-close-btn" data-close-modal aria-label="Close modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p>
+        Are you sure you want to delete this <span id="delete-modal-entity-type">record</span>:
+        <strong id="delete-modal-item-name" style="color: var(--text-primary);"></strong>?
+      </p>
+      <p style="margin-top: 0.5rem; font-size: 0.82rem; color: #991B1B;">
+        This action will permanently remove it from the database and cannot be undone.
+      </p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" data-close-modal>Cancel</button>
+      <form method="post" action="" id="delete-confirm-form" style="margin: 0;">
+        {% csrf_token %}
+        <button type="submit" class="btn-danger-solid" id="btn-confirm-delete">Yes, Delete</button>
+      </form>
+    </div>
+  </div>
+</div>

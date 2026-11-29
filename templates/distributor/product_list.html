@@ -1,0 +1,413 @@
+{% extends "distributor/base.html" %}
+
+{% block title %}Products - Advance Billing System with QR{% endblock %}
+
+{% block breadcrumb %}
+  <span class="crumb-muted">Management</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">
+    {% if form_mode == 'add' %}Add New Product{% elif form_mode == 'edit' %}Edit Product{% else %}Products ({{ total_count }}){% endif %}
+  </span>
+{% endblock %}
+
+{% block workspace_messages %}
+  {% if messages %}
+  <div class="messages-container" role="alert" aria-live="polite">
+    {% for message in messages %}
+      <div class="alert alert-dismissible alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
+        <div class="alert-content">
+          <span>{{ message }}</span>
+        </div>
+        <button type="button" class="alert-close-btn" data-dismiss-alert aria-label="Dismiss alert">&times;</button>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endblock %}
+
+{% block workspace_content %}
+<!-- Unified Add / Edit Product Form Panel -->
+<div id="product-form-panel" class="dashboard-card {% if form_mode == 'list' %}is-collapsed{% endif %}" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <h1 class="dashboard-title">
+        {% if form_mode == 'edit' and product %}Edit Product{% else %}Add New Product{% endif %}
+      </h1>
+      <p class="brand-subtitle">
+        {% if form_mode == 'edit' and product %}
+          Updating catalog item: <strong>{{ product.name }}</strong>
+        {% else %}
+          Create catalog items with pricing, stock quantity, and GST rates
+        {% endif %}
+      </p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="product-form-panel">Close Form</button>
+      {% else %}
+        <a href="{% url 'product_list' %}" class="btn-secondary">Back to Product List</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form
+    method="post"
+    action="{% if form_mode == 'edit' and product %}{% url 'product_edit' product.id %}{% else %}{% url 'product_add' %}{% endif %}"
+    novalidate
+    autocomplete="off"
+    id="product-form"
+  >
+    {% csrf_token %}
+
+    <div class="section-heading">Product Information</div>
+
+    <div class="form-row-2">
+      <div class="form-group">
+        <label for="prod_name" class="form-label form-label-required">Product Name</label>
+        <div class="input-container">
+          <svg class="input-icon-left" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
+          </svg>
+          <input
+            type="text"
+            id="prod_name"
+            name="name"
+            class="form-input {% if form.name.errors %}is-invalid{% endif %}"
+            placeholder="Enter product name"
+            value="{{ form.name.value|default:'' }}"
+            required
+          >
+        </div>
+        <div class="field-error-msg {% if form.name.errors %}visible{% endif %}" id="error-prod-name" role="alert">
+          <svg class="field-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+          <span>{% if form.name.errors %}{{ form.name.errors.0 }}{% endif %}</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="prod_category" class="form-label form-label-required">Category</label>
+        <div class="input-container">
+          <svg class="input-icon-left" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"></path>
+          </svg>
+          <input
+            type="text"
+            id="prod_category"
+            name="category"
+            class="form-input {% if form.category.errors %}is-invalid{% endif %}"
+            placeholder="e.g. Electronics, Groceries, Hardware"
+            value="{{ form.category.value|default:'' }}"
+            required
+          >
+        </div>
+        <div class="field-error-msg {% if form.category.errors %}visible{% endif %}" id="error-prod-category" role="alert">
+          <svg class="field-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+          <span>{% if form.category.errors %}{{ form.category.errors.0 }}{% endif %}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-divider">
+      <div class="section-heading">Pricing, Stock &amp; GST Details</div>
+
+      <div class="form-row-3">
+        <div class="form-group">
+          <label for="prod_price" class="form-label form-label-required">Price (&#8377;)</label>
+          <input
+            type="number"
+            step="0.01"
+            min="0.01"
+            id="prod_price"
+            name="price"
+            class="form-input no-icon {% if form.price.errors %}is-invalid{% endif %}"
+            placeholder="0.00"
+            value="{{ form.price.value|default:'' }}"
+            required
+          >
+          <div class="field-error-msg {% if form.price.errors %}visible{% endif %}" id="error-prod-price" role="alert">
+            <svg class="field-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <span>{% if form.price.errors %}{{ form.price.errors.0 }}{% endif %}</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="prod_stock" class="form-label form-label-required">Stock Quantity</label>
+          <input
+            type="number"
+            step="1"
+            min="0"
+            id="prod_stock"
+            name="stock"
+            class="form-input no-icon {% if form.stock.errors %}is-invalid{% endif %}"
+            placeholder="0"
+            value="{{ form.stock.value|default:'0' }}"
+            required
+          >
+          <div class="field-error-msg {% if form.stock.errors %}visible{% endif %}" id="error-prod-stock" role="alert">
+            <svg class="field-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <span>{% if form.stock.errors %}{{ form.stock.errors.0 }}{% endif %}</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="prod_gst_rate" class="form-label form-label-required">GST Rate (%)</label>
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            max="100"
+            id="prod_gst_rate"
+            name="gst_rate"
+            class="form-input no-icon {% if form.gst_rate.errors %}is-invalid{% endif %}"
+            placeholder="18.00"
+            value="{{ form.gst_rate.value|default:'18.00' }}"
+            required
+          >
+          <div class="field-error-msg {% if form.gst_rate.errors %}visible{% endif %}" id="error-prod-gst" role="alert">
+            <svg class="field-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <span>{% if form.gst_rate.errors %}{{ form.gst_rate.errors.0 }}{% endif %}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="price-preview-box" id="product-gst-preview">
+        <span>Enter valid price &amp; GST rate to preview final billing price.</span>
+      </div>
+
+      <div class="form-row-3" style="margin-top: 1.25rem;">
+        <div class="form-group">
+          <label for="prod_sku" class="form-label">SKU Code <span style="color: var(--text-muted); font-weight: 400;">(Optional)</span></label>
+          <input
+            type="text"
+            id="prod_sku"
+            name="sku"
+            class="form-input no-icon {% if form.sku.errors %}is-invalid{% endif %}"
+            placeholder="e.g. PRD-101"
+            value="{{ form.sku.value|default:'' }}"
+          >
+          <div class="field-error-msg {% if form.sku.errors %}visible{% endif %}" role="alert">
+            <span>{% if form.sku.errors %}{{ form.sku.errors.0 }}{% endif %}</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="prod_unit" class="form-label">Unit</label>
+          <input
+            type="text"
+            id="prod_unit"
+            name="unit"
+            class="form-input no-icon"
+            placeholder="pcs, box, kg, ltr"
+            value="{{ form.unit.value|default:'pcs' }}"
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="prod_hsn_code" class="form-label">HSN / SAC Code <span style="color: var(--text-muted); font-weight: 400;">(Optional)</span></label>
+          <input
+            type="text"
+            id="prod_hsn_code"
+            name="hsn_code"
+            class="form-input no-icon {% if form.hsn_code.errors %}is-invalid{% endif %}"
+            placeholder="e.g. 8517"
+            value="{{ form.hsn_code.value|default:'' }}"
+          >
+          <div class="field-error-msg {% if form.hsn_code.errors %}visible{% endif %}" id="error-prod-hsn" role="alert">
+            <svg class="field-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <span>{% if form.hsn_code.errors %}{{ form.hsn_code.errors.0 }}{% endif %}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="prod_description" class="form-label">Description <span style="color: var(--text-muted); font-weight: 400;">(Optional)</span></label>
+        <textarea
+          id="prod_description"
+          name="description"
+          rows="3"
+          class="form-input form-textarea no-icon"
+          placeholder="Optional product specifications or notes"
+        >{{ form.description.value|default:'' }}</textarea>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; flex-wrap: wrap;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="product-form-panel">Cancel</button>
+      {% else %}
+        <a href="{% url 'product_list' %}" class="btn-secondary">Cancel</a>
+      {% endif %}
+      <button type="submit" class="btn-submit" id="btn-save-product" style="width: auto; margin-top: 0; padding: 0.85rem 1.75rem;">
+        <span>{% if form_mode == 'edit' %}Update Product{% else %}Save Product{% endif %}</span>
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Product Inventory Table Card -->
+<div class="dashboard-card">
+  <div class="dashboard-header">
+    <div>
+      <h2 class="dashboard-title">Product Inventory</h2>
+      <p class="brand-subtitle">
+        Manage pricing, stock, and GST rates
+        {% if low_stock_count %} &bull; <strong style="color: #92400E;">{{ low_stock_count }} low stock</strong>{% endif %}
+      </p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+      {% if form_mode == 'list' %}
+        <button
+          type="button"
+          class="btn-submit"
+          style="width: auto; margin-top: 0; padding: 0.65rem 1.15rem;"
+          id="btn-toggle-product-form"
+          data-toggle-panel="product-form-panel"
+        >
+          + Add Product
+        </button>
+      {% elif form_mode == 'edit' %}
+        <a href="{% url 'product_add' %}" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.15rem; text-decoration: none;">+ Add Product</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Search & Category Filter Bar -->
+  <form method="get" action="{% url 'product_list' %}" style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+    <input
+      type="text"
+      name="q"
+      value="{{ query }}"
+      class="form-input no-icon"
+      placeholder="Search by product name, category, SKU, or HSN..."
+      style="flex: 2; min-width: 200px;"
+    >
+    <select name="category" class="form-input no-icon" style="flex: 1; min-width: 150px;">
+      <option value="">All Categories</option>
+      {% for cat in categories %}
+        <option value="{{ cat }}" {% if category_filter|lower == cat|lower %}selected{% endif %}>{{ cat }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn-secondary">Search</button>
+    {% if query or category_filter %}
+      <a href="{% url 'product_list' %}" class="btn-secondary">Clear</a>
+    {% endif %}
+  </form>
+
+  {% if products %}
+    <div class="table-responsive">
+      <table class="customer-table">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Category</th>
+            <th>Price</th>
+            <th>GST</th>
+            <th>Incl. GST</th>
+            <th>Stock</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in products %}
+          <tr>
+            <td>
+              <strong>{{ p.name }}</strong>
+              {% if p.sku %}
+                <div style="font-size: 0.76rem; color: var(--text-secondary);">SKU: {{ p.sku }}</div>
+              {% endif %}
+            </td>
+            <td><span class="category-pill">{{ p.category }}</span></td>
+            <td>&#8377;{{ p.price }}</td>
+            <td>{{ p.gst_rate }}%</td>
+            <td><strong>&#8377;{{ p.price_with_gst }}</strong></td>
+            <td>
+              {% if p.stock == 0 %}
+                <span class="stock-badge stock-out">Out of Stock (0)</span>
+              {% elif p.stock <= 5 %}
+                <span class="stock-badge stock-low">Low ({{ p.stock }} {{ p.unit }})</span>
+              {% else %}
+                <span class="stock-badge stock-ok">{{ p.stock }} {{ p.unit }}</span>
+              {% endif %}
+            </td>
+            <td>
+              <div class="table-actions">
+                <a href="{% url 'product_edit' p.id %}" class="btn-action" id="edit-product-{{ p.id }}">Edit</a>
+                <button
+                  type="button"
+                  class="btn-action btn-action-danger"
+                  data-confirm-delete
+                  data-delete-url="{% url 'product_delete' p.id %}"
+                  data-item-name="{{ p.name }}"
+                  data-entity-type="product"
+                  id="delete-product-{{ p.id }}"
+                >
+                  Delete
+                </button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination-bar" aria-label="Product pagination">
+      <div class="pagination-info">
+        Showing page <strong>{{ page_obj.number }}</strong> of <strong>{{ page_obj.paginator.num_pages }}</strong>
+        ({{ page_obj.paginator.count }} product{{ page_obj.paginator.count|pluralize }})
+      </div>
+      <div class="pagination-links">
+        {% if page_obj.has_previous %}
+          <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}">&laquo; Prev</a>
+        {% else %}
+          <span class="page-link disabled">&laquo; Prev</span>
+        {% endif %}
+
+        {% for num in page_obj.paginator.page_range %}
+          {% if page_obj.number == num %}
+            <span class="page-link active">{{ num }}</span>
+          {% else %}
+            <a class="page-link" href="?page={{ num }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}">{{ num }}</a>
+          {% endif %}
+        {% endfor %}
+
+        {% if page_obj.has_next %}
+          <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}">Next &raquo;</a>
+        {% else %}
+          <span class="page-link disabled">Next &raquo;</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  {% else %}
+    <div style="text-align: center; padding: 2.5rem 1rem; border: 1px dashed var(--color-border-dark); border-radius: var(--radius-md); background: #FAFAFA;">
+      <p style="font-size: 1rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.4rem;">
+        {% if query or category_filter %}No products matched your search filter.{% else %}No products added yet.{% endif %}
+      </p>
+      <p style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 1rem;">
+        Add your first product with price, stock, and GST rate to start billing.
+      </p>
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-submit" style="width: auto; display: inline-flex; margin-top: 0;" data-toggle-panel="product-form-panel">+ Add First Product</button>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+
+{% include "distributor/_delete_modal.html" %}
+{% endblock %}

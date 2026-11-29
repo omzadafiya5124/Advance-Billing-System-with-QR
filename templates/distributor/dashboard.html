@@ -1,73 +1,365 @@
-{% extends "base.html" %}
+{% extends "distributor/base.html" %}
 
-{% block title %}Distributor Dashboard (Protected Area) - Advance Billing System with QR{% endblock %}
+{% block title %}Distributor Dashboard - Advance Billing System with QR{% endblock %}
 
-{% block body_class %}theme-distributor{% endblock %}
+{% block breadcrumb %}
+  <span class="crumb-muted">Distributor Dashboard</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">Billing &amp; Catalog Overview</span>
+{% endblock %}
 
-{% block content %}
-<div class="dashboard-container">
-  <!-- Messages -->
-  {% if messages %}
-  <div class="messages-container">
-    {% for message in messages %}
-      <div class="alert alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
-        <span>{{ message }}</span>
-      </div>
-    {% endfor %}
+{% block workspace_content %}
+<!-- Top Executive KPI Summary Strip -->
+<div class="dash-kpi-strip" aria-label="Key Billing Metrics">
+  <div class="dash-kpi-card is-accent">
+    <div class="dash-kpi-top">
+      <span>Amount Collected</span>
+      <span>Paid</span>
+    </div>
+    <div class="dash-kpi-num">&#8377;{{ paid_revenue|default:"0.00" }}</div>
+    <div class="dash-kpi-sub">{{ paid_invoice_count|default:0 }} paid invoice{{ paid_invoice_count|pluralize }}</div>
   </div>
-  {% endif %}
 
-  <div class="dashboard-card">
-    <div class="dashboard-header">
+  <div class="dash-kpi-card">
+    <div class="dash-kpi-top">
+      <span>Pending Receivables</span>
+      <span>Open</span>
+    </div>
+    <div class="dash-kpi-num">&#8377;{{ pending_revenue|default:"0.00" }}</div>
+    <div class="dash-kpi-sub">{{ pending_invoice_count|default:0 }} unpaid / partial</div>
+  </div>
+
+  <div class="dash-kpi-card">
+    <div class="dash-kpi-top">
+      <span>Total Invoices</span>
+      <a href="{% url 'invoice_list' %}" class="dash-panel-link">View &rarr;</a>
+    </div>
+    <div class="dash-kpi-num">{{ invoice_count|default:0 }}</div>
+    <div class="dash-kpi-sub">Total billed: &#8377;{{ total_revenue|default:"0.00" }}</div>
+  </div>
+
+  <div class="dash-kpi-card">
+    <div class="dash-kpi-top">
+      <span>Catalog &amp; Clients</span>
+      <a href="{% url 'distributor_reports' %}" class="dash-panel-link">Reports &rarr;</a>
+    </div>
+    <div class="dash-kpi-num">{{ product_count|default:0 }} / {{ customer_count|default:0 }}</div>
+    <div class="dash-kpi-sub">Products &bull; Registered Customers</div>
+  </div>
+</div>
+
+<!-- Analytics & Recent Activity Row: 7-Day Billing Chart + Recent Activity -->
+<div class="dash-top-grid">
+  <!-- Left Card: 7-Day Billing Revenue Chart & Collection Health -->
+  <section class="dash-panel" aria-label="Billing Analytics Chart">
+    <div class="dash-panel-header">
       <div>
-        <h1 class="dashboard-title">Distributor Dashboard</h1>
-        <p class="brand-subtitle">Advance Billing System with QR &bull; Day 1 Initial Module</p>
+        <h2 class="dash-panel-title">7-Day Billing &amp; Collection Trend</h2>
+        <p class="dash-panel-subtitle">Last 7 days billed: &#8377;{{ weekly_revenue|default:"0.00" }} across {{ weekly_invoice_count|default:0 }} invoice{{ weekly_invoice_count|pluralize }}</p>
       </div>
-      <div style="display: flex; align-items: center; gap: 1rem;">
-        <span class="user-badge">
-          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path>
-          </svg>
-          Distributor
-        </span>
-        <a href="{% url 'distributor_logout' %}" class="btn-logout" id="logout-btn">
-          <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
-          </svg>
-          Logout
+      <div class="dash-panel-actions">
+        <span class="stock-badge stock-ok">{{ collection_rate_pct|default:0 }}% Collected</span>
+        <a href="{% url 'distributor_reports' %}" class="dash-panel-link">Reports &rarr;</a>
+      </div>
+    </div>
+
+    <div class="dash-panel-body dash-panel-flex-body">
+      <div class="dash-chart-bars" role="img" aria-label="7-day daily invoice revenue bar chart">
+        {% for day in weekly_chart %}
+        <div class="dash-chart-col{% if day.is_today %} is-today{% endif %}" title="{{ day.date_str }}: &#8377;{{ day.total }} ({{ day.count }} invoice{{ day.count|pluralize }})">
+          <div class="dash-chart-value">
+            {% if day.has_data %}&#8377;{{ day.total|floatformat:0 }}{% else %}-{% endif %}
+          </div>
+          <div class="dash-chart-track">
+            <div class="dash-chart-bar{% if day.has_data %} has-value{% endif %}" data-height="{{ day.bar_pct }}"></div>
+          </div>
+          <div class="dash-chart-day">{{ day.label }}</div>
+          <div class="dash-chart-date">{{ day.date_str }}</div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="dash-collection-summary">
+        <div class="dash-collection-head">
+          <span>Invoice Settlement Breakdown</span>
+          <span>{{ paid_invoice_count|default:0 }} Paid &bull; {{ pending_invoice_count|default:0 }} Pending &bull; {{ cancelled_invoice_count|default:0 }} Cancelled</span>
+        </div>
+        <div class="status-bar-track" style="margin-bottom: 0;" title="Paid: {{ paid_inv_pct }}% | Pending: {{ pending_inv_pct }}% | Cancelled: {{ cancelled_inv_pct }}%">
+          {% if invoice_count > 0 %}
+            <div class="status-bar-seg seg-instock" data-width="{{ paid_inv_pct }}"></div>
+            <div class="status-bar-seg seg-low" data-width="{{ pending_inv_pct }}"></div>
+            <div class="status-bar-seg seg-out" data-width="{{ cancelled_inv_pct }}"></div>
+          {% else %}
+            <div class="status-bar-seg" style="width: 100%; background: var(--color-border-gray);"></div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right Card: Recent Activity & Alerts -->
+  <section class="dash-panel" aria-label="Recent Activity and Alerts">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">Recent Activity &amp; Alerts</h2>
+        <p class="dash-panel-subtitle">Latest invoices, clients &amp; stock updates</p>
+      </div>
+      <a href="{% url 'qr_decoder' %}" class="dash-panel-link">Scan QR &rarr;</a>
+    </div>
+
+    {% if recent_activity %}
+      <div class="dash-activity-list">
+        {% for item in recent_activity %}
+        <a href="{{ item.url }}" class="dash-activity-item">
+          <div class="dash-activity-main">
+            <div class="dash-activity-title">{{ item.title }}</div>
+            <div class="dash-activity-sub">{{ item.subtitle }} &bull; {{ item.timestamp|date:"d M, h:i A" }}</div>
+          </div>
+          <span class="{% if item.badge_class == 'category-pill' %}category-pill{% else %}stock-badge {{ item.badge_class }}{% endif %}">{{ item.badge }}</span>
         </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="dash-panel-body dash-panel-empty">
+        <p style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.35rem;">No recent activity yet</p>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Activity from new QR invoices, customer registrations, and stock updates will appear here.</p>
+        <a href="{% url 'invoice_create' %}" class="btn-submit" style="width: auto; display: inline-flex; margin-top: 0; text-decoration: none;">+ Create QR Invoice</a>
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+<!-- Middle Asymmetric Row: Product Catalog Overview + Inventory & Customer Status -->
+<div class="dash-top-grid">
+  <!-- Left Card: Product Catalog Overview -->
+  <section class="dash-panel" aria-label="Product Catalog Overview">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">Product Catalog Overview</h2>
+        <p class="dash-panel-subtitle">Latest catalog items with GST pricing &amp; live inventory status</p>
+      </div>
+      <div class="dash-panel-actions">
+        <a href="{% url 'product_add' %}" class="btn-action">+ Add Product</a>
+        <a href="{% url 'product_list' %}" class="dash-panel-link">View all &rarr;</a>
       </div>
     </div>
 
-    <div class="dashboard-content">
-      <p>Welcome, <strong>{{ user.username }}</strong>! You have successfully authenticated into the protected <strong>Distributor Area</strong>.</p>
-      
-      <div class="dashboard-meta">
-        <div class="meta-box">
-          <div class="meta-box-label">Distributor Account</div>
-          <div class="meta-box-value">{{ user.username }}</div>
+    {% if top_products %}
+      <div class="dash-table-wrap">
+        <table class="dash-table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Category</th>
+              <th>Stock</th>
+              <th>Price (Incl. GST)</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for product in top_products %}
+            <tr>
+              <td>
+                <strong>{{ product.name }}</strong>
+                {% if product.sku %}
+                  <div style="font-size: 0.74rem; color: var(--text-secondary);">SKU: {{ product.sku }}</div>
+                {% endif %}
+              </td>
+              <td><span class="category-pill">{{ product.category }}</span></td>
+              <td>{{ product.stock }} {{ product.unit }}</td>
+              <td><strong>&#8377;{{ product.price_with_gst }}</strong></td>
+              <td>
+                {% if product.stock == 0 %}
+                  <span class="stock-badge stock-out">Out of Stock</span>
+                {% elif product.stock <= 5 %}
+                  <span class="stock-badge stock-low">Low Stock</span>
+                {% else %}
+                  <span class="stock-badge stock-ok">In Stock</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="dash-panel-body dash-panel-empty">
+        <p style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.35rem;">No products in your catalog yet</p>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Add products with pricing, stock quantity, and GST rates to start billing.</p>
+        <a href="{% url 'product_add' %}" class="btn-submit" style="width: auto; display: inline-flex; margin-top: 0; text-decoration: none;">+ Add First Product</a>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- Right Card: Inventory & Billing Status -->
+  <section class="dash-panel" aria-label="Inventory and Customer Status">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">Catalog &amp; Customer Status</h2>
+        <p class="dash-panel-subtitle">Live stock health across {{ product_count|default:0 }} product{{ product_count|pluralize }}</p>
+      </div>
+      <a href="{% url 'product_list' %}" class="dash-panel-link">Manage</a>
+    </div>
+
+    <div class="dash-panel-body dash-panel-flex-body">
+      <div class="status-bar-track" title="In Stock: {{ in_stock_pct }}% | Low Stock: {{ low_stock_pct }}% | Out of Stock: {{ out_of_stock_pct }}%">
+        {% if product_count > 0 %}
+          <div class="status-bar-seg seg-instock" data-width="{{ in_stock_pct }}"></div>
+          <div class="status-bar-seg seg-low" data-width="{{ low_stock_pct }}"></div>
+          <div class="status-bar-seg seg-out" data-width="{{ out_of_stock_pct }}"></div>
+        {% else %}
+          <div class="status-bar-seg" style="width: 100%; background: var(--color-border-gray);"></div>
+        {% endif %}
+      </div>
+
+      <div class="status-kpi-grid">
+        <div class="status-kpi-tile">
+          <div class="status-kpi-label"><span class="kpi-dot dot-green"></span>In Stock</div>
+          <div class="status-kpi-value">{{ in_stock_count|default:0 }}</div>
         </div>
-        <div class="meta-box">
-          <div class="meta-box-label">Email</div>
-          <div class="meta-box-value">{{ user.email|default:"Not specified" }}</div>
+        <div class="status-kpi-tile">
+          <div class="status-kpi-label"><span class="kpi-dot dot-orange"></span>Low Stock</div>
+          <div class="status-kpi-value">{{ low_stock_count|default:0 }}</div>
         </div>
-        <div class="meta-box">
-          <div class="meta-box-label">Role</div>
-          <div class="meta-box-value">Distributor</div>
+        <div class="status-kpi-tile">
+          <div class="status-kpi-label"><span class="kpi-dot dot-red"></span>Out of Stock</div>
+          <div class="status-kpi-value">{{ out_of_stock_count|default:0 }}</div>
         </div>
-        <div class="meta-box">
-          <div class="meta-box-label">Route Status</div>
-          <div class="meta-box-value" style="color: #6ee7b7;">Protected (/distributor/)</div>
+        <div class="status-kpi-tile">
+          <div class="status-kpi-label"><span class="kpi-dot dot-blue"></span>Customers</div>
+          <div class="status-kpi-value">{{ customer_count|default:0 }}</div>
         </div>
       </div>
 
-      <div style="background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 1.25rem; margin-top: 1.5rem;">
-        <h3 style="font-size: 0.95rem; margin-bottom: 0.5rem; color: #f1f5f9;">Day 1 Scope Notice</h3>
-        <p style="font-size: 0.85rem; color: #94a3b8;">
-          As instructed for Company Day 1 tasks, this is a clean placeholder destination page confirming successful authentication and role authorization. Billing, invoicing, QR code generation and distributor orders will be added in subsequent milestones.
-        </p>
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 1.1rem; padding-top: 0.9rem; border-top: 1px dashed var(--color-border-gray); font-size: 0.82rem; color: var(--text-secondary);">
+        <span>Recorded Invoices: <strong style="color: var(--text-primary);">{{ invoice_count|default:0 }}</strong></span>
+        <a href="{% url 'distributor_profile' %}" class="dash-panel-link">My Profile &rarr;</a>
       </div>
     </div>
-  </div>
+  </section>
+</div>
+
+<!-- Bottom Row: Recent Invoices & QR Receipts + Recent Customers in One Row -->
+<div class="dash-two-col-grid">
+  <!-- Left Card: Recent Invoices & QR Receipts -->
+  <section class="dash-panel" aria-label="Recent Invoices">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">Recent Invoices &amp; QR Receipts</h2>
+        <p class="dash-panel-subtitle">Latest billing invoices linked to customers &amp; products</p>
+      </div>
+      <div class="dash-panel-actions">
+        <a href="{% url 'invoice_create' %}" class="btn-action">+ Create Invoice</a>
+        <a href="{% url 'invoice_list' %}" class="dash-panel-link">View all &rarr;</a>
+      </div>
+    </div>
+
+    {% if recent_invoices %}
+      <div class="dash-table-wrap">
+        <table class="dash-table">
+          <thead>
+            <tr>
+              <th>Invoice #</th>
+              <th>Customer</th>
+              <th>Grand Total</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for inv in recent_invoices %}
+            <tr>
+              <td>
+                <span class="accent-id">{{ inv.invoice_number }}</span>
+                <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ inv.issued_at|date:"d M Y" }}</div>
+              </td>
+              <td>
+                <strong>{{ inv.customer.name }}</strong>
+                <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ inv.product_summary }}</div>
+              </td>
+              <td><strong>&#8377;{{ inv.grand_total }}</strong></td>
+              <td>
+                <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
+                  {{ inv.get_status_display }}
+                </span>
+              </td>
+              <td>
+                <div class="table-actions">
+                  <a href="{% url 'invoice_detail' inv.id %}" class="btn-action">View</a>
+                  <a href="{% url 'invoice_pdf' inv.id %}?download=1" class="btn-action">PDF</a>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="dash-panel-body dash-panel-empty">
+        <p style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.35rem;">No invoices generated yet</p>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Create a multi-product GST invoice to generate a scannable QR code and exportable PDF.</p>
+        <a href="{% url 'invoice_create' %}" class="btn-submit" style="width: auto; display: inline-flex; margin-top: 0; text-decoration: none;">+ Create First Invoice</a>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- Right Card: Recent Customers -->
+  <section class="dash-panel" aria-label="Recent Customers">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">Recent Customers</h2>
+        <p class="dash-panel-subtitle">Registered customer directory for billing &amp; QR receipts</p>
+      </div>
+      <div class="dash-panel-actions">
+        <a href="{% url 'customer_add' %}" class="btn-action">+ Add Customer</a>
+        <a href="{% url 'customer_list' %}" class="dash-panel-link">View all &rarr;</a>
+      </div>
+    </div>
+
+    {% if recent_customers %}
+      <div class="dash-table-wrap">
+        <table class="dash-table">
+          <thead>
+            <tr>
+              <th>Customer</th>
+              <th>Contact</th>
+              <th>GST / City</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for customer in recent_customers %}
+            <tr>
+              <td>
+                <span class="accent-id" style="font-size: 0.74rem;">#CUST-{{ customer.id|stringformat:"04d" }}</span>
+                <div><strong>{{ customer.name }}</strong></div>
+                {% if customer.company_name %}
+                  <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ customer.company_name }}</div>
+                {% endif %}
+              </td>
+              <td>
+                <div>{{ customer.phone }}</div>
+                <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ customer.email }}</div>
+              </td>
+              <td>
+                <div>{{ customer.gst_number|default:"-" }}</div>
+                <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ customer.city|default:customer.full_address }}</div>
+              </td>
+              <td>
+                <a href="{% url 'customer_edit' customer.id %}" class="btn-action">Edit</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="dash-panel-body dash-panel-empty">
+        <p style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.35rem;">No customers registered yet</p>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Add your first customer with validated contact &amp; address details.</p>
+        <a href="{% url 'customer_add' %}" class="btn-submit" style="width: auto; display: inline-flex; margin-top: 0; text-decoration: none;">+ Add First Customer</a>
+      </div>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

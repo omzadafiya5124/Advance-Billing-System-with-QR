@@ -1,73 +1,249 @@
 {% extends "base.html" %}
 
-{% block title %}Admin Dashboard (Protected Area) - Advance Billing System with QR{% endblock %}
+{% block title %}Admin Dashboard &amp; Reports - Advance Billing System with QR{% endblock %}
 
 {% block body_class %}theme-admin{% endblock %}
 
 {% block content %}
-<div class="dashboard-container">
+<div class="dashboard-container" style="max-width: 1240px;">
   <!-- Messages -->
   {% if messages %}
-  <div class="messages-container">
+  <div class="messages-container" role="alert" aria-live="polite">
     {% for message in messages %}
-      <div class="alert alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
+      <div class="alert alert-dismissible alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
         <span>{{ message }}</span>
+        <button type="button" class="alert-close-btn" data-dismiss-alert aria-label="Dismiss alert">&times;</button>
       </div>
     {% endfor %}
   </div>
   {% endif %}
 
-  <div class="dashboard-card">
+  <!-- Admin Top Overview Card -->
+  <div class="dashboard-card" style="margin-bottom: 1.25rem;">
     <div class="dashboard-header">
       <div>
+        <div class="brand-badge" style="margin-bottom: 0.45rem;">Admin Portal</div>
         <h1 class="dashboard-title">Admin Dashboard</h1>
-        <p class="brand-subtitle">Advance Billing System with QR &bull; Day 1 Initial Module</p>
+        <p class="brand-subtitle">
+          Welcome, <strong>{{ user.get_full_name|default:user.username }}</strong> &bull; System Reports &amp; Billing Analytics
+        </p>
       </div>
-      <div style="display: flex; align-items: center; gap: 1rem;">
-        <span class="user-badge">
-          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
-          </svg>
-          Administrator
-        </span>
-        <a href="{% url 'admin_logout' %}" class="btn-logout" id="logout-btn">
-          <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
-          </svg>
-          Logout
-        </a>
+      <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+        <span class="user-badge">Administrator</span>
+        <a href="{% url 'admin_reports_csv' %}" class="btn-secondary" id="btn-export-reports-csv">Export Reports CSV</a>
+        <a href="/django-admin/" class="btn-secondary">Django Admin</a>
+        <a href="{% url 'admin_logout' %}" class="btn-logout" id="logout-btn">Logout</a>
       </div>
     </div>
 
-    <div class="dashboard-content">
-      <p>Welcome, <strong>{{ user.username }}</strong>! You have successfully authenticated into the protected <strong>Admin Area</strong>.</p>
-      
-      <div class="dashboard-meta">
-        <div class="meta-box">
-          <div class="meta-box-label">Authenticated User</div>
-          <div class="meta-box-value">{{ user.username }}</div>
-        </div>
-        <div class="meta-box">
-          <div class="meta-box-label">Email</div>
-          <div class="meta-box-value">{{ user.email|default:"Not specified" }}</div>
-        </div>
-        <div class="meta-box">
-          <div class="meta-box-label">Role</div>
-          <div class="meta-box-value">Admin</div>
-        </div>
-        <div class="meta-box">
-          <div class="meta-box-label">Route Status</div>
-          <div class="meta-box-value" style="color: #6ee7b7;">Protected (/admin/)</div>
-        </div>
+    <!-- System KPI Summary -->
+    <div class="dashboard-meta" style="margin-bottom: 0;">
+      <div class="meta-box">
+        <div class="meta-box-label">Distributors</div>
+        <div class="meta-box-value">{{ total_distributors|default:0 }}</div>
       </div>
-
-      <div style="background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 1.25rem; margin-top: 1.5rem;">
-        <h3 style="font-size: 0.95rem; margin-bottom: 0.5rem; color: #f1f5f9;">Day 1 Scope Notice</h3>
-        <p style="font-size: 0.85rem; color: #94a3b8;">
-          As instructed for Company Day 1 tasks, this is a clean placeholder destination page confirming successful authentication and role authorization. Advanced management modules (products, QR generation, billing, distributor management, etc.) will be integrated in subsequent milestones.
-        </p>
+      <div class="meta-box">
+        <div class="meta-box-label">Total Customers</div>
+        <div class="meta-box-value">{{ total_customers|default:0 }}</div>
+      </div>
+      <div class="meta-box">
+        <div class="meta-box-label">Total Products</div>
+        <div class="meta-box-value">{{ total_products|default:0 }}</div>
+      </div>
+      <div class="meta-box">
+        <div class="meta-box-label">Total Invoices</div>
+        <div class="meta-box-value">{{ total_invoices|default:0 }}</div>
+      </div>
+      <div class="meta-box" style="background: var(--color-soft-orange); border-color: var(--accent-border);">
+        <div class="meta-box-label" style="color: var(--accent-primary);">Total Billed Revenue</div>
+        <div class="meta-box-value" style="color: var(--accent-primary);">&#8377;{{ total_revenue|default:"0.00" }}</div>
       </div>
     </div>
   </div>
+
+  <!-- Dedicated Reports Section -->
+  <section id="admin-reports-section" aria-label="Reports Section">
+    <div class="dash-top-grid">
+      <!-- Left: Distributor Performance Report -->
+      <div class="dash-panel">
+        <div class="dash-panel-header">
+          <div>
+            <h2 class="dash-panel-title">Reports: Distributor Activity &amp; Revenue</h2>
+            <p class="dash-panel-subtitle">Aggregated customers, products, invoices, and billed revenue per distributor</p>
+          </div>
+        </div>
+
+        {% if distributor_reports %}
+          <div class="dash-table-wrap">
+            <table class="dash-table">
+              <thead>
+                <tr>
+                  <th>Distributor</th>
+                  <th>Customers</th>
+                  <th>Products</th>
+                  <th>Invoices</th>
+                  <th>Revenue</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for dist in distributor_reports %}
+                <tr>
+                  <td>
+                    <strong>{{ dist.get_full_name|default:dist.username }}</strong>
+                    <div style="font-size: 0.75rem; color: var(--text-secondary);">{{ dist.email }}</div>
+                  </td>
+                  <td>{{ dist.customers_count }}</td>
+                  <td>{{ dist.products_count }}</td>
+                  <td>{{ dist.invoices_count }}</td>
+                  <td><strong style="color: var(--accent-primary);">&#8377;{{ dist.billed_revenue }}</strong></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="dash-panel-body">
+            <p style="font-size: 0.875rem; color: var(--text-secondary);">No distributor records found yet.</p>
+          </div>
+        {% endif %}
+      </div>
+
+      <!-- Right: Revenue & Stock Health Summary -->
+      <div class="dash-panel">
+        <div class="dash-panel-header">
+          <div>
+            <h2 class="dash-panel-title">Payment &amp; Stock Report</h2>
+            <p class="dash-panel-subtitle">Collection status and low-stock alerts</p>
+          </div>
+        </div>
+        <div class="dash-panel-body">
+          <div class="status-kpi-grid" style="margin-bottom: 1rem;">
+            <div class="status-kpi-tile">
+              <div class="status-kpi-label"><span class="kpi-dot dot-green"></span>Paid Revenue</div>
+              <div class="status-kpi-value" style="font-size: 1.15rem;">&#8377;{{ paid_revenue|default:"0.00" }}</div>
+            </div>
+            <div class="status-kpi-tile">
+              <div class="status-kpi-label"><span class="kpi-dot dot-orange"></span>Pending Revenue</div>
+              <div class="status-kpi-value" style="font-size: 1.15rem;">&#8377;{{ unpaid_revenue|default:"0.00" }}</div>
+            </div>
+            <div class="status-kpi-tile">
+              <div class="status-kpi-label"><span class="kpi-dot dot-green"></span>Paid Invoices</div>
+              <div class="status-kpi-value">{{ paid_invoices_count|default:0 }}</div>
+            </div>
+            <div class="status-kpi-tile">
+              <div class="status-kpi-label"><span class="kpi-dot dot-red"></span>Open Invoices</div>
+              <div class="status-kpi-value">{{ unpaid_invoices_count|default:0 }}</div>
+            </div>
+          </div>
+
+          <div class="section-heading" style="margin-bottom: 0.5rem;">Low Stock Products (&le; 5)</div>
+          {% if low_stock_products %}
+            <ul style="list-style: none; padding: 0; margin: 0; font-size: 0.82rem;">
+              {% for lp in low_stock_products %}
+                <li style="display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px dashed var(--color-border-gray);">
+                  <span>{{ lp.name }}</span>
+                  <span class="stock-badge {% if lp.stock == 0 %}stock-out{% else %}stock-low{% endif %}">{{ lp.stock }} {{ lp.unit }}</span>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p style="font-size: 0.82rem; color: var(--text-secondary);">All catalog products have healthy stock levels.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Filterable System Invoices & Date-Range Report -->
+    <div class="dash-panel">
+      <div class="dash-panel-header">
+        <div>
+          <h2 class="dash-panel-title">Billing &amp; Invoices Date-Range Report</h2>
+          <p class="dash-panel-subtitle">Filter invoices by date range, view totals collected, and export as PDF or CSV</p>
+        </div>
+        <div class="dash-panel-actions">
+          {% if report_generated %}
+            <a href="{% url 'admin_reports_pdf' %}?start_date={{ report_start_date|date:'Y-m-d' }}&end_date={{ report_end_date|date:'Y-m-d' }}&status={{ report_form.status.value|default:'' }}&generate_report=1" class="btn-action" id="btn-admin-report-pdf">Download Report PDF</a>
+          {% else %}
+            <a href="{% url 'admin_reports_pdf' %}" class="btn-action" id="btn-admin-report-pdf">Download Report PDF</a>
+          {% endif %}
+          <a href="{% url 'admin_reports_csv' %}" class="dash-panel-link">Download CSV &rarr;</a>
+        </div>
+      </div>
+
+      <div class="dash-panel-body" style="padding-bottom: 0;">
+        <form method="get" action="{% url 'admin_dashboard' %}" novalidate class="date-range-report-form" id="admin-date-range-report-form" style="margin-bottom: 1rem;">
+          <input type="hidden" name="generate_report" value="1">
+          <div class="form-row-3">
+            <div class="form-group">
+              <label for="report_start_date" class="form-label form-label-required">Start Date</label>
+              {{ report_form.start_date }}
+            </div>
+            <div class="form-group">
+              <label for="report_end_date" class="form-label form-label-required">End Date</label>
+              {{ report_form.end_date }}
+            </div>
+            <div class="form-group">
+              <label for="report_status" class="form-label">Status</label>
+              {{ report_form.status }}
+            </div>
+          </div>
+
+          <div class="field-error-msg {% if report_form.non_field_errors %}visible{% endif %}" id="error-date-range" role="alert" style="margin-bottom: 0.75rem;">
+            <span>{% if report_form.non_field_errors %}{{ report_form.non_field_errors.0 }}{% endif %}</span>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;">
+            <div style="display: flex; gap: 1.25rem; font-size: 0.86rem; color: var(--text-secondary);">
+              <span>Range Invoices: <strong style="color: var(--text-primary);">{{ range_invoice_count|default:0 }}</strong></span>
+              <span>Amount Collected (Paid): <strong style="color: #065F46;">&#8377;{{ range_amount_collected|default:"0.00" }}</strong></span>
+            </div>
+            <div style="display: flex; gap: 0.65rem;">
+              <a href="{% url 'admin_dashboard' %}" class="btn-secondary">Reset</a>
+              <button type="submit" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.25rem;">Generate Report</button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      {% if report_invoices %}
+        <div class="dash-table-wrap">
+          <table class="dash-table">
+            <thead>
+              <tr>
+                <th>Invoice #</th>
+                <th>Distributor</th>
+                <th>Customer</th>
+                <th>Product Summary</th>
+                <th>Grand Total</th>
+                <th>Status</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for inv in report_invoices %}
+              <tr>
+                <td><span class="accent-id">{{ inv.invoice_number }}</span></td>
+                <td>{{ inv.distributor.get_full_name|default:inv.distributor.username }}</td>
+                <td><strong>{{ inv.customer.name }}</strong></td>
+                <td>{{ inv.product_summary }}</td>
+                <td><strong>&#8377;{{ inv.grand_total }}</strong></td>
+                <td>
+                  <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
+                    {{ inv.get_status_display }}
+                  </span>
+                </td>
+                <td>{{ inv.issued_at|date:"d M Y, h:i A" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="dash-panel-body">
+          <p style="font-size: 0.875rem; color: var(--text-secondary);">No invoices match the current report filter.</p>
+        </div>
+      {% endif %}
+    </div>
+  </section>
 </div>
 {% endblock %}

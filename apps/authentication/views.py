@@ -1,14 +1,38 @@
-from django.shortcuts import render, redirect
+import csv
+import json
+from datetime import timedelta
+from decimal import Decimal
+from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib import messages
 from django.views.decorators.cache import never_cache
-from django.http import JsonResponse
+from django.views.decorators.http import require_POST
+from django.views.decorators.csrf import csrf_exempt
+from django.core.paginator import Paginator
 from django.urls import reverse
+from django.utils import timezone
+from django.db import transaction
+from django.db.models import Q, ProtectedError, Sum, Count
+from django.db.models.functions import Coalesce
+from django.http import JsonResponse, HttpResponse
 from .decorators import admin_required, distributor_required, is_admin_user, is_distributor_user
-from .models import OTPVerification, UserProfile
-from .services import OTPService
-from .forms import ForgotPasswordRequestForm, OTPVerificationForm, ResetPasswordForm, DistributorRegistrationForm
+from .models import OTPVerification, UserProfile, Customer, Product, Invoice, InvoiceItem
+from .services import OTPService, InvoiceQRService, InvoicePDFService, ReportPDFService
+from .forms import (
+    ForgotPasswordRequestForm,
+    OTPVerificationForm,
+    ResetPasswordForm,
+    DistributorRegistrationForm,
+    AdminRegistrationForm,
+    DistributorProfileUpdateForm,
+    CustomerForm,
+    ProductForm,
+    InvoiceCreateForm,
+    InvoiceItemFormSet,
+    QRUploadForm,
+    DateRangeReportForm,
+)
 
 
 def get_user_by_identifier(identifier):
@@ -96,16 +120,182 @@ def admin_login_view(request):
     return render(request, 'admin/login.html')
 
 
+def _build_date_range_report(request, base_invoices_qs):
+    """
+    Shared helper to validate date-range report inputs, filter invoices,
+    and compute total invoice count and amount collected within the selected range.
+    """
+    has_range_query = (
+        'generate_report' in request.GET or
+        'start_date' in request.GET or
+        'end_date' in request.GET
+    )
+    filtered_qs = base_invoices_qs
+    report_generated = False
+    start_date = None
+    end_date = None
+
+    if has_range_query:
+        report_form = DateRangeReportForm(request.GET)
+        if report_form.is_valid():
+            start_date = report_form.cleaned_data['start_date']
+            end_date = report_form.cleaned_data['end_date']
+            rep_status = report_form.cleaned_data.get('status', '')
+            filtered_qs = filtered_qs.filter(
+                issued_at__date__gte=start_date,
+                issued_at__date__lte=end_date,
+            )
+            if rep_status:
+                filtered_qs = filtered_qs.filter(status=rep_status)
+            report_generated = True
+        else:
+            err = (
+                report_form.non_field_errors()[0]
+                if report_form.non_field_errors()
+                else next(iter(report_form.errors.values()))[0]
+            )
+            messages.error(request, err)
+    else:
+        today = timezone.localdate()
+        report_form = DateRangeReportForm(initial={
+            'start_date': today.replace(day=1),
+            'end_date': today,
+        })
+
+    range_invoice_count = filtered_qs.count()
+    range_amount_collected = filtered_qs.filter(status=Invoice.Status.PAID).aggregate(
+        total=Coalesce(Sum('grand_total'), Decimal('0.00'))
+    )['total']
+    range_total_billed = filtered_qs.aggregate(
+        total=Coalesce(Sum('grand_total'), Decimal('0.00'))
+    )['total']
+
+    return {
+        'report_form': report_form,
+        'report_generated': report_generated,
+        'report_start_date': start_date,
+        'report_end_date': end_date,
+        'range_invoices': filtered_qs,
+        'range_invoice_count': range_invoice_count,
+        'range_amount_collected': range_amount_collected,
+        'range_total_billed': range_total_billed,
+    }
+
+
 @admin_required
 def admin_dashboard_view(request):
     """
-    Protected Admin Dashboard (Placeholder for Day 1).
+    Protected Admin Dashboard with a dedicated Reports section covering
+    distributors, customers, products, revenue, low-stock alerts, and date-range PDF reports.
     """
+    status_filter = request.GET.get('status', '').strip()
+    query = request.GET.get('q', '').strip()
+
+    distributors_qs = User.objects.filter(profile__role=UserProfile.Role.DISTRIBUTOR)
+    base_invoices = Invoice.objects.select_related('customer', 'distributor').prefetch_related('items')
+    report_ctx = _build_date_range_report(request, base_invoices)
+
+    invoices_qs = report_ctx['range_invoices']
+    if not report_ctx['report_generated'] and status_filter:
+        invoices_qs = invoices_qs.filter(status=status_filter)
+    if query:
+        invoices_qs = invoices_qs.filter(
+            Q(invoice_number__icontains=query) |
+            Q(customer__name__icontains=query) |
+            Q(distributor__first_name__icontains=query) |
+            Q(distributor__username__icontains=query)
+        )
+
+    all_invoices = Invoice.objects.all()
+    total_revenue = all_invoices.aggregate(
+        total=Coalesce(Sum('grand_total'), Decimal('0.00'))
+    )['total']
+    paid_revenue = all_invoices.filter(status=Invoice.Status.PAID).aggregate(
+        total=Coalesce(Sum('grand_total'), Decimal('0.00'))
+    )['total']
+    unpaid_revenue = all_invoices.exclude(status__in=[Invoice.Status.PAID, Invoice.Status.CANCELLED]).aggregate(
+        total=Coalesce(Sum('grand_total'), Decimal('0.00'))
+    )['total']
+
+    distributor_reports = distributors_qs.annotate(
+        customers_count=Count('customers', distinct=True),
+        products_count=Count('products', distinct=True),
+        invoices_count=Count('invoices', distinct=True),
+        billed_revenue=Coalesce(Sum('invoices__grand_total'), Decimal('0.00')),
+    ).order_by('-billed_revenue', 'username')[:10]
+
+    low_stock_products = Product.objects.select_related('distributor').filter(stock__lte=5).order_by('stock')[:8]
+
     context = {
         'user': request.user,
         'role': 'Administrator',
+        'total_distributors': distributors_qs.count(),
+        'total_customers': Customer.objects.count(),
+        'total_products': Product.objects.count(),
+        'total_invoices': all_invoices.count(),
+        'paid_invoices_count': all_invoices.filter(status=Invoice.Status.PAID).count(),
+        'unpaid_invoices_count': all_invoices.exclude(status__in=[Invoice.Status.PAID, Invoice.Status.CANCELLED]).count(),
+        'total_revenue': total_revenue,
+        'paid_revenue': paid_revenue,
+        'unpaid_revenue': unpaid_revenue,
+        'distributor_reports': distributor_reports,
+        'low_stock_products': low_stock_products,
+        'report_invoices': invoices_qs[:15],
+        'status_filter': status_filter,
+        'query': query,
+        'status_choices': Invoice.Status.choices,
+        **report_ctx,
     }
     return render(request, 'admin/dashboard.html', context)
+
+
+@admin_required
+def admin_reports_pdf_view(request):
+    """Downloads the Admin date-range invoice report as a branded PDF using xhtml2pdf."""
+    base_invoices = Invoice.objects.select_related('customer', 'distributor').prefetch_related('items')
+    report_ctx = _build_date_range_report(request, base_invoices)
+    if not report_ctx['report_generated'] and ('start_date' in request.GET or 'end_date' in request.GET):
+        return redirect('admin_dashboard')
+
+    invoices = list(report_ctx['range_invoices'])
+    pdf_bytes = ReportPDFService.render_date_range_report_pdf(
+        invoices=invoices,
+        start_date=report_ctx['report_start_date'],
+        end_date=report_ctx['report_end_date'],
+        total_invoices=report_ctx['range_invoice_count'],
+        amount_collected=report_ctx['range_amount_collected'],
+        total_billed=report_ctx['range_total_billed'],
+        status_label=request.GET.get('status') or 'All Statuses',
+        portal_title='Admin Billing & Revenue Report',
+        generated_by=request.user.get_full_name() or request.user.username,
+    )
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = 'attachment; filename="Admin_Billing_Report.pdf"'
+    return response
+
+
+@admin_required
+def admin_reports_csv_view(request):
+    """Exports the Admin Invoices Report as a downloadable CSV file."""
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = 'attachment; filename="admin_billing_reports.csv"'
+    writer = csv.writer(response)
+    writer.writerow(['Invoice Number', 'Distributor', 'Customer', 'Items', 'Subtotal', 'Discount', 'GST', 'Grand Total', 'Status', 'Issued At'])
+
+    for inv in Invoice.objects.select_related('customer', 'distributor').prefetch_related('items').all():
+        writer.writerow([
+            inv.invoice_number,
+            inv.distributor.get_full_name() or inv.distributor.username,
+            inv.customer.name,
+            inv.items.count(),
+            inv.subtotal,
+            inv.total_discount,
+            inv.total_gst,
+            inv.grand_total,
+            inv.get_status_display(),
+            timezone.localtime(inv.issued_at).strftime('%Y-%m-%d %H:%M'),
+        ])
+    return response
 
 
 @never_cache
@@ -116,6 +306,47 @@ def admin_logout_view(request):
     logout(request)
     messages.info(request, "You have been logged out from the Admin portal.")
     return redirect('admin_login')
+
+
+def admin_register_view(request):
+    """
+    Front-end Admin Registration View.
+    Validates inputs, creates an Admin account (is_staff=True, Role.ADMIN),
+    stores registration data in DB, and redirects to Admin Login with success message.
+    """
+    if request.user.is_authenticated and is_admin_user(request.user):
+        return redirect('admin_dashboard')
+
+    form = AdminRegistrationForm(request.POST or None)
+
+    if request.method == 'POST':
+        if form.is_valid():
+            full_name = form.cleaned_data['full_name']
+            email = form.cleaned_data['email']
+            phone = form.cleaned_data['phone']
+            password = form.cleaned_data['password']
+
+            user = User.objects.create_user(
+                username=email,
+                email=email,
+                password=password,
+                first_name=full_name,
+                is_staff=True,
+            )
+            user.profile.role = UserProfile.Role.ADMIN
+            user.profile.phone = phone
+            user.profile.save()
+
+            messages.success(
+                request,
+                f"Administrator account for {full_name} has been created successfully! Please sign in."
+            )
+            return redirect('admin_login')
+        else:
+            first_err = next(iter(form.errors.values()))[0] if form.errors else "Please fix the errors below."
+            messages.error(request, first_err)
+
+    return render(request, 'admin/register.html', {'form': form})
 
 
 @never_cache
@@ -179,13 +410,235 @@ def distributor_login_view(request):
 @distributor_required
 def distributor_dashboard_view(request):
     """
-    Protected Distributor Dashboard (Placeholder for Day 1).
+    Protected Distributor Dashboard.
+    Displays live product catalog overview, stock & customer status breakdown,
+    recent customers, and recent invoices.
     """
+    customers_qs = Customer.objects.filter(distributor=request.user)
+    products_qs = Product.objects.filter(distributor=request.user)
+    invoices_qs = Invoice.objects.filter(distributor=request.user).select_related('customer').prefetch_related('items')
+
+    customer_count = customers_qs.count()
+    product_count = products_qs.count()
+    invoice_count = invoices_qs.count()
+
+    in_stock_count = products_qs.filter(stock__gt=5).count()
+    low_stock_count = products_qs.filter(stock__gte=1, stock__lte=5).count()
+    out_of_stock_count = products_qs.filter(stock=0).count()
+
+    if product_count > 0:
+        in_stock_pct = round((in_stock_count / product_count) * 100, 1)
+        low_stock_pct = round((low_stock_count / product_count) * 100, 1)
+        out_of_stock_pct = round((out_of_stock_count / product_count) * 100, 1)
+    else:
+        in_stock_pct = low_stock_pct = out_of_stock_pct = 0
+
+    total_revenue = invoices_qs.aggregate(
+        total=Coalesce(Sum('grand_total'), Decimal('0.00'))
+    )['total']
+    paid_revenue = invoices_qs.filter(status=Invoice.Status.PAID).aggregate(
+        total=Coalesce(Sum('grand_total'), Decimal('0.00'))
+    )['total']
+    pending_revenue = invoices_qs.exclude(status__in=[Invoice.Status.PAID, Invoice.Status.CANCELLED]).aggregate(
+        total=Coalesce(Sum('grand_total'), Decimal('0.00'))
+    )['total']
+    paid_invoice_count = invoices_qs.filter(status=Invoice.Status.PAID).count()
+    pending_invoice_count = invoices_qs.exclude(status__in=[Invoice.Status.PAID, Invoice.Status.CANCELLED]).count()
+    cancelled_invoice_count = invoices_qs.filter(status=Invoice.Status.CANCELLED).count()
+
+    if invoice_count > 0:
+        paid_inv_pct = round((paid_invoice_count / invoice_count) * 100, 1)
+        pending_inv_pct = round((pending_invoice_count / invoice_count) * 100, 1)
+        cancelled_inv_pct = round((cancelled_invoice_count / invoice_count) * 100, 1)
+    else:
+        paid_inv_pct = pending_inv_pct = cancelled_inv_pct = 0
+
+    collection_rate_pct = (
+        round(float(paid_revenue / total_revenue) * 100, 1)
+        if total_revenue > 0 else 0
+    )
+
+    # Last 7 days billing trend chart data
+    today = timezone.localdate()
+    seven_days_ago = today - timedelta(days=6)
+    recent_week_invoices = list(
+        invoices_qs.filter(issued_at__gte=timezone.now() - timedelta(days=7)).values('issued_at', 'grand_total')
+    )
+    daily_buckets = {}
+    for offset in range(7):
+        d = seven_days_ago + timedelta(days=offset)
+        daily_buckets[d] = {'total': Decimal('0.00'), 'count': 0}
+
+    for row in recent_week_invoices:
+        inv_date = timezone.localdate(row['issued_at'])
+        if inv_date in daily_buckets:
+            daily_buckets[inv_date]['total'] += row['grand_total'] or Decimal('0.00')
+            daily_buckets[inv_date]['count'] += 1
+
+    max_day_total = max((b['total'] for b in daily_buckets.values()), default=Decimal('0.00'))
+    weekly_revenue = sum((b['total'] for b in daily_buckets.values()), Decimal('0.00'))
+    weekly_invoice_count = sum(b['count'] for b in daily_buckets.values())
+    weekly_chart = []
+    for d, bucket in daily_buckets.items():
+        pct = round(float(bucket['total'] / max_day_total) * 100, 1) if max_day_total > 0 else 0
+        bar_pct = max(pct, 10) if bucket['total'] > 0 else 4
+        weekly_chart.append({
+            'label': d.strftime('%a'),
+            'date_str': d.strftime('%d %b'),
+            'total': bucket['total'],
+            'count': bucket['count'],
+            'bar_pct': bar_pct,
+            'has_data': bucket['total'] > 0,
+            'is_today': d == today,
+        })
+
+    # Recent activity feed & stock alerts
+    activity_events = []
+    for inv in invoices_qs[:4]:
+        activity_events.append({
+            'timestamp': inv.issued_at,
+            'title': f"Invoice {inv.invoice_number}",
+            'subtitle': f"{inv.customer.name} · \u20b9{inv.grand_total}",
+            'badge': inv.get_status_display(),
+            'badge_class': 'stock-ok' if inv.status == Invoice.Status.PAID else ('stock-out' if inv.status == Invoice.Status.CANCELLED else 'stock-low'),
+            'url': reverse('invoice_detail', args=[inv.id]),
+        })
+    for cust in customers_qs[:3]:
+        activity_events.append({
+            'timestamp': cust.created_at,
+            'title': f"Customer: {cust.name}",
+            'subtitle': cust.company_name or cust.phone,
+            'badge': 'Client',
+            'badge_class': 'category-pill',
+            'url': reverse('customer_edit', args=[cust.id]),
+        })
+    for prod in products_qs.filter(stock__lte=5)[:3]:
+        activity_events.append({
+            'timestamp': prod.updated_at,
+            'title': f"Stock Alert: {prod.name}",
+            'subtitle': f"Only {prod.stock} {prod.unit} remaining",
+            'badge': 'Out of Stock' if prod.stock == 0 else 'Low Stock',
+            'badge_class': 'stock-out' if prod.stock == 0 else 'stock-low',
+            'url': reverse('product_edit', args=[prod.id]),
+        })
+    activity_events.sort(key=lambda item: item['timestamp'], reverse=True)
+    recent_activity = activity_events[:5]
+
     context = {
         'user': request.user,
         'role': 'Distributor',
+        'customer_count': customer_count,
+        'product_count': product_count,
+        'invoice_count': invoice_count,
+        'total_revenue': total_revenue,
+        'paid_revenue': paid_revenue,
+        'pending_revenue': pending_revenue,
+        'paid_invoice_count': paid_invoice_count,
+        'pending_invoice_count': pending_invoice_count,
+        'cancelled_invoice_count': cancelled_invoice_count,
+        'paid_inv_pct': paid_inv_pct,
+        'pending_inv_pct': pending_inv_pct,
+        'cancelled_inv_pct': cancelled_inv_pct,
+        'collection_rate_pct': collection_rate_pct,
+        'weekly_chart': weekly_chart,
+        'weekly_revenue': weekly_revenue,
+        'weekly_invoice_count': weekly_invoice_count,
+        'recent_activity': recent_activity,
+        'top_products': products_qs[:5],
+        'recent_customers': customers_qs[:5],
+        'recent_invoices': invoices_qs[:5],
+        'in_stock_count': in_stock_count,
+        'low_stock_count': low_stock_count,
+        'out_of_stock_count': out_of_stock_count,
+        'in_stock_pct': in_stock_pct,
+        'low_stock_pct': low_stock_pct,
+        'out_of_stock_pct': out_of_stock_pct,
     }
     return render(request, 'distributor/dashboard.html', context)
+
+
+def _build_profile_context(request, profile, form, edit_mode=False):
+    customer_count = Customer.objects.filter(distributor=request.user).count()
+    product_count = Product.objects.filter(distributor=request.user).count()
+    display_name = request.user.get_full_name().strip() or request.user.username
+    return {
+        'user': request.user,
+        'profile': profile,
+        'display_name': display_name,
+        'role': profile.get_role_display(),
+        'customer_count': customer_count,
+        'product_count': product_count,
+        'form': form,
+        'edit_mode': edit_mode,
+    }
+
+
+@distributor_required
+def distributor_profile_view(request):
+    """
+    Protected Distributor Profile Page (unified view + inline edit).
+    """
+    profile, _ = UserProfile.objects.get_or_create(
+        user=request.user,
+        defaults={'role': UserProfile.Role.DISTRIBUTOR}
+    )
+    initial_data = {
+        'full_name': request.user.get_full_name().strip() or request.user.username,
+        'email': request.user.email,
+        'phone': profile.phone,
+        'company_name': profile.company_name,
+        'address': profile.address,
+        'gst_number': profile.gst_number,
+    }
+    form = DistributorProfileUpdateForm(initial=initial_data, user=request.user)
+    edit_mode = request.GET.get('edit') == '1'
+    return render(request, 'distributor/profile.html', _build_profile_context(request, profile, form, edit_mode=edit_mode))
+
+
+@distributor_required
+def distributor_profile_edit_view(request):
+    """
+    Protected view allowing Distributors to update their profile fields inside profile.html.
+    """
+    profile, _ = UserProfile.objects.get_or_create(
+        user=request.user,
+        defaults={'role': UserProfile.Role.DISTRIBUTOR}
+    )
+    initial_data = {
+        'full_name': request.user.get_full_name().strip() or request.user.username,
+        'email': request.user.email,
+        'phone': profile.phone,
+        'company_name': profile.company_name,
+        'address': profile.address,
+        'gst_number': profile.gst_number,
+    }
+    form = DistributorProfileUpdateForm(
+        request.POST or None,
+        initial=initial_data,
+        user=request.user,
+    )
+
+    if request.method == 'POST':
+        if form.is_valid():
+            cleaned = form.cleaned_data
+            request.user.first_name = cleaned['full_name']
+            request.user.last_name = ''
+            request.user.email = cleaned['email']
+            request.user.save(update_fields=['first_name', 'last_name', 'email'])
+
+            profile.phone = cleaned['phone']
+            profile.company_name = cleaned['company_name']
+            profile.address = cleaned['address']
+            profile.gst_number = cleaned['gst_number']
+            profile.save()
+
+            messages.success(request, "Your distributor profile has been updated successfully!")
+            return redirect('distributor_profile')
+        else:
+            first_err = next(iter(form.errors.values()))[0] if form.errors else "Please fix the highlighted errors below."
+            messages.error(request, first_err)
+
+    return render(request, 'distributor/profile.html', _build_profile_context(request, profile, form, edit_mode=True))
 
 
 @never_cache
@@ -462,6 +915,7 @@ def distributor_register_view(request):
                 first_name=full_name
             )
             user.profile.role = UserProfile.Role.DISTRIBUTOR
+            user.profile.phone = phone
             user.profile.save()
 
             # Dispatch account verification OTP by email
@@ -482,3 +936,661 @@ def distributor_register_view(request):
             messages.error(request, first_err)
 
     return render(request, 'authentication/distributor_register.html', {'form': form})
+
+
+# =========================================================================
+# CUSTOMER MANAGEMENT VIEWS (UNIFIED IN customer_list.html)
+# =========================================================================
+
+def _build_customer_list_context(request, form=None, form_mode='list', editing_customer=None):
+    query = request.GET.get('q', '').strip()
+    customers = Customer.objects.filter(distributor=request.user)
+    if query:
+        customers = customers.filter(
+            Q(name__icontains=query) |
+            Q(email__icontains=query) |
+            Q(phone__icontains=query) |
+            Q(city__icontains=query) |
+            Q(company_name__icontains=query)
+        )
+    return {
+        'customers': customers,
+        'query': query,
+        'total_count': Customer.objects.filter(distributor=request.user).count(),
+        'form': form or CustomerForm(distributor=request.user),
+        'form_mode': form_mode,
+        'customer': editing_customer,
+    }
+
+
+@distributor_required
+def customer_add_view(request):
+    """
+    Protected view for Distributors to add a new customer inside customer_list.html.
+    """
+    form = CustomerForm(request.POST or None, distributor=request.user)
+
+    if request.method == 'POST':
+        if form.is_valid():
+            customer = form.save(commit=False)
+            customer.distributor = request.user
+            customer.save()
+            messages.success(
+                request,
+                f"Customer '{customer.name}' has been added successfully!"
+            )
+            return redirect('customer_add')
+        else:
+            first_err = next(iter(form.errors.values()))[0] if form.errors else "Please fix the highlighted errors below."
+            messages.error(request, first_err)
+
+    return render(
+        request,
+        'distributor/customer_list.html',
+        _build_customer_list_context(request, form=form, form_mode='add'),
+    )
+
+
+@distributor_required
+def customer_list_view(request):
+    """
+    Protected view listing customers with search, inline add, edit, and delete modal.
+    """
+    return render(
+        request,
+        'distributor/customer_list.html',
+        _build_customer_list_context(request, form_mode='list'),
+    )
+
+
+@distributor_required
+def customer_edit_view(request, customer_id):
+    """
+    Protected view to update an existing customer inside customer_list.html.
+    """
+    customer = get_object_or_404(Customer, pk=customer_id, distributor=request.user)
+    form = CustomerForm(request.POST or None, instance=customer, distributor=request.user)
+
+    if request.method == 'POST':
+        if form.is_valid():
+            updated_customer = form.save()
+            messages.success(
+                request,
+                f"Customer '{updated_customer.name}' has been updated successfully!"
+            )
+            return redirect('customer_list')
+        else:
+            first_err = next(iter(form.errors.values()))[0] if form.errors else "Please fix the highlighted errors below."
+            messages.error(request, first_err)
+
+    return render(
+        request,
+        'distributor/customer_list.html',
+        _build_customer_list_context(request, form=form, form_mode='edit', editing_customer=customer),
+    )
+
+
+@distributor_required
+@require_POST
+def customer_delete_view(request, customer_id):
+    """
+    Protected POST endpoint to delete a customer owned by the logged-in Distributor.
+    """
+    customer = get_object_or_404(Customer, pk=customer_id, distributor=request.user)
+    customer_name = customer.name
+    try:
+        customer.delete()
+        messages.success(request, f"Customer '{customer_name}' has been deleted successfully.")
+    except ProtectedError:
+        messages.error(
+            request,
+            f"Cannot delete '{customer_name}' because invoices are linked to this customer."
+        )
+    return redirect('customer_list')
+
+
+# =========================================================================
+# PRODUCT MANAGEMENT VIEWS (UNIFIED IN product_list.html)
+# =========================================================================
+
+def _build_product_list_context(request, form=None, form_mode='list', editing_product=None):
+    query = request.GET.get('q', '').strip()
+    category_filter = request.GET.get('category', '').strip()
+
+    products_qs = Product.objects.filter(distributor=request.user)
+
+    if query:
+        products_qs = products_qs.filter(
+            Q(name__icontains=query) |
+            Q(category__icontains=query) |
+            Q(sku__icontains=query) |
+            Q(hsn_code__icontains=query)
+        )
+
+    if category_filter:
+        products_qs = products_qs.filter(category__iexact=category_filter)
+
+    categories = (
+        Product.objects.filter(distributor=request.user)
+        .values_list('category', flat=True)
+        .distinct()
+        .order_by('category')
+    )
+
+    paginator = Paginator(products_qs, 8)
+    page_number = request.GET.get('page')
+    page_obj = paginator.get_page(page_number)
+
+    all_products = Product.objects.filter(distributor=request.user)
+    return {
+        'products': page_obj,
+        'page_obj': page_obj,
+        'query': query,
+        'category_filter': category_filter,
+        'categories': categories,
+        'total_count': all_products.count(),
+        'low_stock_count': all_products.filter(stock__lte=5).count(),
+        'form': form or ProductForm(distributor=request.user),
+        'form_mode': form_mode,
+        'product': editing_product,
+    }
+
+
+@distributor_required
+def product_list_view(request):
+    """
+    Protected view listing Distributor products with search, category filter, pagination,
+    inline add, edit, and delete confirmation modal.
+    """
+    return render(
+        request,
+        'distributor/product_list.html',
+        _build_product_list_context(request, form_mode='list'),
+    )
+
+
+@distributor_required
+def product_add_view(request):
+    """
+    Protected view for Distributors to add a new product inside product_list.html.
+    """
+    form = ProductForm(request.POST or None, distributor=request.user)
+
+    if request.method == 'POST':
+        if form.is_valid():
+            product = form.save(commit=False)
+            product.distributor = request.user
+            product.save()
+            messages.success(
+                request,
+                f"Product '{product.name}' has been added successfully!"
+            )
+            return redirect('product_add')
+        else:
+            first_err = next(iter(form.errors.values()))[0] if form.errors else "Please fix the highlighted errors below."
+            messages.error(request, first_err)
+
+    return render(
+        request,
+        'distributor/product_list.html',
+        _build_product_list_context(request, form=form, form_mode='add'),
+    )
+
+
+@distributor_required
+def product_edit_view(request, product_id):
+    """
+    Protected view to update an existing product inside product_list.html.
+    """
+    product = get_object_or_404(Product, pk=product_id, distributor=request.user)
+    form = ProductForm(request.POST or None, instance=product, distributor=request.user)
+
+    if request.method == 'POST':
+        if form.is_valid():
+            updated_product = form.save()
+            messages.success(
+                request,
+                f"Product '{updated_product.name}' has been updated successfully!"
+            )
+            return redirect('product_list')
+        else:
+            first_err = next(iter(form.errors.values()))[0] if form.errors else "Please fix the highlighted errors below."
+            messages.error(request, first_err)
+
+    return render(
+        request,
+        'distributor/product_list.html',
+        _build_product_list_context(request, form=form, form_mode='edit', editing_product=product),
+    )
+
+
+@distributor_required
+@require_POST
+def product_delete_view(request, product_id):
+    """
+    Protected POST endpoint to delete a product owned by the logged-in Distributor.
+    """
+    product = get_object_or_404(Product, pk=product_id, distributor=request.user)
+    product_name = product.name
+    try:
+        product.delete()
+        messages.success(request, f"Product '{product_name}' has been deleted successfully.")
+    except ProtectedError:
+        messages.error(
+            request,
+            f"Cannot delete '{product_name}' because it is linked to existing invoices."
+        )
+    return redirect('product_list')
+
+
+# =========================================================================
+# INVOICE, QR CODE & PDF EXPORT VIEWS (UNIFIED IN invoice_list.html)
+# =========================================================================
+
+def _generate_invoice_number():
+    today_prefix = timezone.localdate().strftime('%Y%m%d')
+    prefix = f"INV-{today_prefix}-"
+    last_inv = Invoice.objects.filter(invoice_number__startswith=prefix).order_by('-invoice_number').first()
+    if last_inv:
+        try:
+            seq = int(last_inv.invoice_number.rsplit('-', 1)[-1]) + 1
+        except (ValueError, IndexError):
+            seq = Invoice.objects.count() + 1
+    else:
+        seq = 1
+    return f"{prefix}{seq:04d}"
+
+
+def _build_invoice_list_context(request, invoice_form=None, item_formset=None, form_mode='list'):
+    query = request.GET.get('q', '').strip()
+    status_filter = request.GET.get('status', '').strip()
+
+    invoices_qs = (
+        Invoice.objects.filter(distributor=request.user)
+        .select_related('customer')
+        .prefetch_related('items__product')
+    )
+
+    if query:
+        invoices_qs = invoices_qs.filter(
+            Q(invoice_number__icontains=query) |
+            Q(customer__name__icontains=query) |
+            Q(customer__email__icontains=query) |
+            Q(items__product_name__icontains=query)
+        ).distinct()
+
+    if status_filter:
+        invoices_qs = invoices_qs.filter(status=status_filter)
+
+    paginator = Paginator(invoices_qs, 8)
+    page_number = request.GET.get('page')
+    page_obj = paginator.get_page(page_number)
+
+    # Attach dynamic QR image data URI for each invoice on the active page
+    for inv in page_obj:
+        payload = inv.qr_code_data or InvoiceQRService.build_invoice_qr_payload(inv)
+        inv.qr_data_uri = InvoiceQRService.generate_qr_data_uri(payload)
+
+    products_qs = Product.objects.filter(distributor=request.user, is_active=True).order_by('name')
+    products_catalog = {
+        str(p.id): {
+            'name': p.name,
+            'price': str(p.price),
+            'gst_rate': str(p.gst_rate),
+            'stock': p.stock,
+            'unit': p.unit,
+        }
+        for p in products_qs
+    }
+
+    if invoice_form is None:
+        invoice_form = InvoiceCreateForm(distributor=request.user)
+    if item_formset is None:
+        item_formset = InvoiceItemFormSet(prefix='items', form_kwargs={'distributor': request.user})
+
+    all_invoices = Invoice.objects.filter(distributor=request.user)
+    return {
+        'invoices': page_obj,
+        'page_obj': page_obj,
+        'query': query,
+        'status_filter': status_filter,
+        'status_choices': Invoice.Status.choices,
+        'total_count': all_invoices.count(),
+        'paid_count': all_invoices.filter(status=Invoice.Status.PAID).count(),
+        'invoice_form': invoice_form,
+        'item_formset': item_formset,
+        'form_mode': form_mode,
+        'products_catalog': products_catalog,
+        'has_customers': Customer.objects.filter(distributor=request.user, is_active=True).exists(),
+        'has_products': products_qs.exists(),
+    }
+
+
+@distributor_required
+def invoice_list_view(request):
+    """
+    Protected view listing all invoices with customer name, product summary,
+    total bill, date, QR code preview, PDF export, search, and pagination.
+    """
+    return render(
+        request,
+        'distributor/invoice_list.html',
+        _build_invoice_list_context(request, form_mode='list'),
+    )
+
+
+@distributor_required
+def invoice_create_view(request):
+    """
+    Protected view to create a new multi-product invoice with dynamic JS calculations,
+    save Invoice + InvoiceItems to DB, generate QR payload, and show a success toast/alert.
+    """
+    invoice_form = InvoiceCreateForm(request.POST or None, distributor=request.user)
+    item_formset = InvoiceItemFormSet(
+        request.POST or None,
+        prefix='items',
+        form_kwargs={'distributor': request.user},
+    )
+
+    if request.method == 'POST':
+        if invoice_form.is_valid() and item_formset.is_valid():
+            with transaction.atomic():
+                invoice = Invoice.objects.create(
+                    distributor=request.user,
+                    customer=invoice_form.cleaned_data['customer'],
+                    invoice_number=_generate_invoice_number(),
+                    status=invoice_form.cleaned_data['status'],
+                    notes=invoice_form.cleaned_data.get('notes', '').strip(),
+                )
+
+                for item_form in item_formset:
+                    cleaned = item_form.cleaned_data
+                    if not cleaned or cleaned.get('DELETE'):
+                        continue
+                    product = Product.objects.select_for_update().get(pk=cleaned['product'].pk)
+                    qty = cleaned['quantity']
+                    InvoiceItem.objects.create(
+                        invoice=invoice,
+                        product=product,
+                        product_name=product.name,
+                        quantity=qty,
+                        unit_price=product.price,
+                        gst_rate=cleaned['gst_rate'] if cleaned.get('gst_rate') is not None else product.gst_rate,
+                        discount_percent=cleaned.get('discount_percent') or 0,
+                    )
+                    product.stock = max(0, product.stock - qty)
+                    product.save(update_fields=['stock', 'updated_at'])
+
+                invoice.recalculate_totals()
+                invoice.qr_code_data = InvoiceQRService.build_invoice_qr_payload(invoice)
+                invoice.save(update_fields=['qr_code_data'])
+
+            messages.success(
+                request,
+                f"Invoice {invoice.invoice_number} created successfully for {invoice.customer.name}! Grand Total: ₹{invoice.grand_total}"
+            )
+            return redirect('invoice_list')
+        else:
+            err_msg = None
+            if invoice_form.errors:
+                err_msg = next(iter(invoice_form.errors.values()))[0]
+            elif item_formset.non_form_errors():
+                err_msg = item_formset.non_form_errors()[0]
+            else:
+                for f in item_formset:
+                    if f.errors:
+                        err_msg = next(iter(f.errors.values()))[0]
+                        break
+            messages.error(request, err_msg or "Please check the invoice items and try again.")
+
+    return render(
+        request,
+        'distributor/invoice_list.html',
+        _build_invoice_list_context(
+            request,
+            invoice_form=invoice_form,
+            item_formset=item_formset,
+            form_mode='create',
+        ),
+    )
+
+
+@distributor_required
+def invoice_detail_view(request, invoice_id):
+    """
+    Protected Invoice View Page showing full invoice breakdown, QR code,
+    and a prominent Download Invoice as PDF button inside invoice_list.html.
+    """
+    invoice = get_object_or_404(
+        Invoice.objects.select_related('customer', 'distributor').prefetch_related('items__product'),
+        pk=invoice_id,
+        distributor=request.user,
+    )
+    payload = invoice.qr_code_data or InvoiceQRService.build_invoice_qr_payload(invoice)
+    invoice.qr_data_uri = InvoiceQRService.generate_qr_data_uri(payload)
+
+    context = _build_invoice_list_context(request, form_mode='detail')
+    context['selected_invoice'] = invoice
+    context['selected_items'] = list(invoice.items.all())
+    return render(request, 'distributor/invoice_list.html', context)
+
+
+@distributor_required
+def invoice_pdf_view(request, invoice_id):
+    """
+    Exports a branded PDF invoice with dynamically embedded QR code via xhtml2pdf.
+    """
+    invoice = get_object_or_404(
+        Invoice.objects.select_related('customer', 'distributor').prefetch_related('items__product'),
+        pk=invoice_id,
+        distributor=request.user,
+    )
+    pdf_bytes = InvoicePDFService.render_invoice_pdf(invoice)
+    disposition = 'attachment' if request.GET.get('download') == '1' else 'inline'
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = f'{disposition}; filename="Invoice_{invoice.invoice_number}.pdf"'
+    return response
+
+
+# =========================================================================
+# JSON API ENDPOINTS (ADMIN REGISTRATION & DISTRIBUTOR CUSTOMER REGISTRATION)
+# =========================================================================
+
+def _parse_api_payload(request):
+    """Parse JSON request body or fallback to POST form data."""
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            body = request.body.decode('utf-8') if request.body else '{}'
+            data = json.loads(body or '{}')
+            if isinstance(data, dict):
+                return data
+        except (ValueError, UnicodeDecodeError):
+            return None
+    return request.POST
+
+
+@csrf_exempt
+@require_POST
+def api_admin_register_view(request):
+    """
+    JSON API endpoint to register an Admin user.
+    Accepts full_name, email, phone, password, confirm_password (defaults confirm_password to password if omitted).
+    """
+    payload = _parse_api_payload(request)
+    if payload is None:
+        return JsonResponse({'success': False, 'message': 'Invalid JSON payload.'}, status=400)
+
+    data = dict(payload.items()) if hasattr(payload, 'items') else {}
+    if 'confirm_password' not in data and 'password' in data:
+        data['confirm_password'] = data['password']
+
+    form = AdminRegistrationForm(data)
+    if form.is_valid():
+        cleaned = form.cleaned_data
+        user = User.objects.create_user(
+            username=cleaned['email'],
+            email=cleaned['email'],
+            password=cleaned['password'],
+            first_name=cleaned['full_name'],
+            is_staff=True,
+        )
+        user.profile.role = UserProfile.Role.ADMIN
+        user.profile.phone = cleaned['phone']
+        user.profile.save()
+        return JsonResponse({
+            'success': True,
+            'message': f"Admin account for {cleaned['full_name']} registered successfully.",
+            'user': {
+                'id': user.id,
+                'username': user.username,
+                'email': user.email,
+                'full_name': user.first_name,
+                'phone': user.profile.phone,
+                'role': user.profile.role,
+            },
+        }, status=201)
+
+    return JsonResponse({
+        'success': False,
+        'message': 'Validation failed.',
+        'errors': {field: list(errs) for field, errs in form.errors.items()},
+    }, status=400)
+
+
+@csrf_exempt
+@require_POST
+def api_distributor_customer_register_view(request):
+    """
+    JSON API endpoint for authenticated Distributors to register a new Customer.
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'message': 'Authentication required.'}, status=401)
+    if not is_distributor_user(request.user):
+        return JsonResponse({'success': False, 'message': 'Distributor privileges required.'}, status=403)
+
+    payload = _parse_api_payload(request)
+    if payload is None:
+        return JsonResponse({'success': False, 'message': 'Invalid JSON payload.'}, status=400)
+
+    data = dict(payload.items()) if hasattr(payload, 'items') else {}
+    form = CustomerForm(data, distributor=request.user)
+    if form.is_valid():
+        customer = form.save(commit=False)
+        customer.distributor = request.user
+        customer.save()
+        return JsonResponse({
+            'success': True,
+            'message': f"Customer '{customer.name}' registered successfully.",
+            'customer': {
+                'id': customer.id,
+                'name': customer.name,
+                'email': customer.email,
+                'phone': customer.phone,
+                'company_name': customer.company_name,
+                'address': customer.address,
+                'city': customer.city,
+                'state': customer.state,
+                'postal_code': customer.postal_code,
+                'gst_number': customer.gst_number,
+            },
+        }, status=201)
+
+    return JsonResponse({
+        'success': False,
+        'message': 'Validation failed.',
+        'errors': {field: list(errs) for field, errs in form.errors.items()},
+    }, status=400)
+
+
+# =========================================================================
+# QR CODE DECODER & DISTRIBUTOR DATE-RANGE REPORTS
+# =========================================================================
+
+@distributor_required
+def qr_decoder_view(request):
+    """
+    QR Code Decoder endpoint & UI accepting uploaded QR images, decoding via OpenCV,
+    parsing invoice data, handling invalid/empty uploads, and displaying toast/alerts.
+    """
+    form = QRUploadForm(request.POST, request.FILES) if request.method == 'POST' else QRUploadForm()
+    decoded_invoice = None
+    matched_invoice = None
+
+    if request.method == 'POST':
+        is_ajax = request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        if form.is_valid():
+            uploaded_file = form.cleaned_data['qr_image']
+            success, msg, parsed = InvoiceQRService.decode_qr_from_uploaded_file(uploaded_file)
+            if success and parsed:
+                decoded_invoice = parsed
+                matched_invoice = (
+                    Invoice.objects.filter(
+                        distributor=request.user,
+                        invoice_number=parsed['invoice_number'],
+                    )
+                    .select_related('customer')
+                    .prefetch_related('items__product')
+                    .first()
+                )
+                messages.success(request, msg)
+                if is_ajax:
+                    return JsonResponse({'success': True, 'message': msg, 'invoice': parsed})
+            else:
+                messages.error(request, msg)
+                if is_ajax:
+                    return JsonResponse({'success': False, 'message': msg}, status=400)
+        else:
+            err = next(iter(form.errors.values()))[0] if form.errors else "Please upload a valid QR code image."
+            messages.error(request, err)
+            if is_ajax:
+                return JsonResponse({'success': False, 'message': err}, status=400)
+
+    return render(request, 'distributor/qr_scanner.html', {
+        'form': form,
+        'decoded_invoice': decoded_invoice,
+        'matched_invoice': matched_invoice,
+    })
+
+
+@distributor_required
+def distributor_reports_view(request):
+    """
+    Distributor Date-Range Report view displaying filtered invoices, total count,
+    amount collected, and PDF download option.
+    """
+    base_invoices = (
+        Invoice.objects.filter(distributor=request.user)
+        .select_related('customer')
+        .prefetch_related('items__product')
+    )
+    report_ctx = _build_date_range_report(request, base_invoices)
+    return render(request, 'distributor/reports.html', report_ctx)
+
+
+@distributor_required
+def distributor_reports_pdf_view(request):
+    """Downloads the Distributor date-range invoice report as PDF via xhtml2pdf."""
+    base_invoices = (
+        Invoice.objects.filter(distributor=request.user)
+        .select_related('customer')
+        .prefetch_related('items__product')
+    )
+    report_ctx = _build_date_range_report(request, base_invoices)
+    if not report_ctx['report_generated'] and ('start_date' in request.GET or 'end_date' in request.GET):
+        return redirect('distributor_reports')
+
+    invoices = list(report_ctx['range_invoices'])
+    pdf_bytes = ReportPDFService.render_date_range_report_pdf(
+        invoices=invoices,
+        start_date=report_ctx['report_start_date'],
+        end_date=report_ctx['report_end_date'],
+        total_invoices=report_ctx['range_invoice_count'],
+        amount_collected=report_ctx['range_amount_collected'],
+        total_billed=report_ctx['range_total_billed'],
+        status_label=request.GET.get('status') or 'All Statuses',
+        portal_title='Distributor Sales & Collection Report',
+        generated_by=request.user.get_full_name() or request.user.username,
+    )
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = 'attachment; filename="Distributor_Billing_Report.pdf"'
+    return response

@@ -5,12 +5,16 @@ and notification dispatch for Admin & Distributor authentication flows.
 All OTPs are sent by email with responsive HTML and plain text templates.
 """
 
+import base64
+import io
+import json
 import logging
 import secrets
 from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 from django.core.mail import EmailMultiAlternatives
+from django.template.loader import render_to_string
 from django.contrib.auth.models import User
 from .models import OTPVerification
 
@@ -378,3 +382,187 @@ class OTPService:
             logger.error(f"Error dispatching OTP email to {recipient}: {e}")
 
         return email_sent
+
+
+class InvoiceQRService:
+    """
+    Generates structured QR payloads and PNG base64 images from Invoice & InvoiceItem data.
+    """
+
+    @staticmethod
+    def build_invoice_qr_payload(invoice) -> str:
+        items = list(invoice.items.all())
+        payload = {
+            'invoice': invoice.invoice_number,
+            'customer': invoice.customer.name,
+            'product_count': len(items),
+            'products': invoice.product_summary(),
+            'subtotal': str(invoice.subtotal),
+            'discount': str(invoice.total_discount),
+            'gst': str(invoice.total_gst),
+            'total': str(invoice.grand_total),
+            'status': invoice.status,
+            'date': timezone.localtime(invoice.issued_at).strftime('%Y-%m-%d %H:%M') if invoice.issued_at else timezone.now().strftime('%Y-%m-%d %H:%M'),
+        }
+        return json.dumps(payload, separators=(',', ':'))
+
+    @staticmethod
+    def generate_qr_data_uri(payload_text: str) -> str:
+        """
+        Render QR code PNG from payload_text and return a base64 data URI suitable for
+        HTML <img> previews and xhtml2pdf embedding.
+        """
+        import qrcode
+
+        box_size = getattr(settings, 'QR_CODE_BOX_SIZE', 6)
+        border = getattr(settings, 'QR_CODE_BORDER', 2)
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=box_size,
+            border=border,
+        )
+        qr.add_data(payload_text or 'ADVANCE-BILLING-QR')
+        qr.make(fit=True)
+        img = qr.make_image(fill_color='#1F1F1F', back_color='#FFFFFF').convert('RGB')
+
+        buffer = io.BytesIO()
+        img.save(buffer, format='PNG')
+        b64 = base64.b64encode(buffer.getvalue()).decode('ascii')
+        return f"data:image/png;base64,{b64}"
+
+    @staticmethod
+    def decode_qr_from_uploaded_file(uploaded_file):
+        """
+        Decodes an uploaded QR code image using OpenCV (cv2.QRCodeDetector),
+        parses the invoice payload, and handles invalid/empty QR uploads safely.
+
+        Returns: (success: bool, message: str, parsed_data: dict|None)
+        """
+        if not uploaded_file:
+            return False, "Please select a QR code image file to upload.", None
+
+        try:
+            uploaded_file.seek(0)
+            raw_bytes = uploaded_file.read()
+        except Exception:
+            return False, "Unable to read the uploaded file.", None
+
+        if not raw_bytes:
+            return False, "Uploaded file is empty. Please upload a valid QR code image.", None
+
+        import cv2
+        import numpy as np
+
+        np_arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+        image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+        if image is None:
+            return False, "Invalid image format. Please upload a valid PNG, JPG, or WEBP QR image.", None
+
+        detector = cv2.QRCodeDetector()
+        decoded_text, _, _ = detector.detectAndDecode(image)
+
+        # Fallback: add quiet-zone padding & grayscale for tightly cropped QR images
+        if not decoded_text:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            padded = cv2.copyMakeBorder(gray, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
+            decoded_text, _, _ = detector.detectAndDecode(padded)
+
+        if not decoded_text or not decoded_text.strip():
+            return False, "No readable QR code found in the uploaded image.", None
+
+        decoded_text = decoded_text.strip()
+        try:
+            payload = json.loads(decoded_text)
+        except (ValueError, TypeError):
+            return False, "QR code was read, but it does not contain valid invoice JSON data.", None
+
+        if not isinstance(payload, dict) or not (payload.get('invoice') or payload.get('invoice_number')):
+            return False, "QR code does not match a valid billing invoice format.", None
+
+        parsed_data = {
+            'invoice_number': str(payload.get('invoice') or payload.get('invoice_number') or '').strip(),
+            'customer': str(payload.get('customer') or 'Unknown Customer').strip(),
+            'product_count': payload.get('product_count', 0),
+            'products': str(payload.get('products') or '').strip(),
+            'subtotal': str(payload.get('subtotal') or '0.00'),
+            'discount': str(payload.get('discount') or '0.00'),
+            'gst': str(payload.get('gst') or '0.00'),
+            'total': str(payload.get('total') or '0.00'),
+            'status': str(payload.get('status') or 'UNKNOWN').strip(),
+            'date': str(payload.get('date') or '').strip(),
+            'raw_text': decoded_text,
+        }
+        return True, f"QR code decoded successfully for invoice {parsed_data['invoice_number']}.", parsed_data
+
+
+class InvoicePDFService:
+    """
+    Renders branded invoice PDFs via xhtml2pdf with dynamically embedded QR codes.
+    """
+
+    @staticmethod
+    def render_invoice_pdf(invoice) -> bytes:
+        from xhtml2pdf import pisa
+
+        qr_payload = invoice.qr_code_data or InvoiceQRService.build_invoice_qr_payload(invoice)
+        qr_data_uri = InvoiceQRService.generate_qr_data_uri(qr_payload)
+        distributor_profile = getattr(invoice.distributor, 'profile', None)
+        items = list(invoice.items.select_related('product').all())
+
+        html_string = render_to_string('distributor/invoice_pdf.html', {
+            'invoice': invoice,
+            'items': items,
+            'customer': invoice.customer,
+            'distributor': invoice.distributor,
+            'distributor_profile': distributor_profile,
+            'qr_data_uri': qr_data_uri,
+            'qr_payload': qr_payload,
+            'page_size': getattr(settings, 'PDF_PAGE_SIZE', 'A4'),
+        })
+
+        pdf_buffer = io.BytesIO()
+        pisa_status = pisa.CreatePDF(html_string, dest=pdf_buffer, encoding='utf-8')
+        if pisa_status.err:
+            raise RuntimeError(f"Failed to generate PDF for invoice {invoice.invoice_number}")
+        return pdf_buffer.getvalue()
+
+
+class ReportPDFService:
+    """
+    Renders date-range billing summary reports as PDF using xhtml2pdf.
+    """
+
+    @staticmethod
+    def render_date_range_report_pdf(
+        invoices,
+        start_date,
+        end_date,
+        total_invoices,
+        amount_collected,
+        total_billed,
+        status_label='All Statuses',
+        portal_title='Admin Billing Report',
+        generated_by=None,
+    ) -> bytes:
+        from xhtml2pdf import pisa
+
+        html_string = render_to_string('distributor/report_pdf.html', {
+            'invoices': invoices,
+            'start_date': start_date,
+            'end_date': end_date,
+            'total_invoices': total_invoices,
+            'amount_collected': amount_collected,
+            'total_billed': total_billed,
+            'status_label': status_label,
+            'portal_title': portal_title,
+            'generated_by': generated_by,
+            'generated_at': timezone.localtime(timezone.now()),
+            'page_size': getattr(settings, 'PDF_PAGE_SIZE', 'A4'),
+        })
+
+        pdf_buffer = io.BytesIO()
+        pisa_status = pisa.CreatePDF(html_string, dest=pdf_buffer, encoding='utf-8')
+        if pisa_status.err:
+            raise RuntimeError("Failed to generate date-range report PDF.")
+        return pdf_buffer.getvalue()

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Invoice {{ invoice.invoice_number }} - Advance Billing System with QR</title>
+  <style>
+    @page {
+      size: {{ page_size|default:"A4" }};
+      margin: 14mm 14mm 16mm 14mm;
+    }
+    body {
+      font-family: Helvetica, Arial, sans-serif;
+      color: #1F1F1F;
+      font-size: 10pt;
+      line-height: 1.45;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .header-table td {
+      vertical-align: top;
+    }
+    .brand-logo-box {
+      background-color: #C65D00;
+      color: #FFFFFF;
+      font-weight: bold;
+      font-size: 13pt;
+      padding: 8px 14px;
+      border-radius: 6px;
+      display: inline-block;
+      letter-spacing: 0.5px;
+    }
+    .brand-title {
+      font-size: 15pt;
+      font-weight: bold;
+      color: #1F1F1F;
+      margin: 6px 0 2px 0;
+    }
+    .brand-meta {
+      font-size: 8.8pt;
+      color: #6B7280;
+    }
+    .invoice-badge {
+      background-color: #FFF4EA;
+      color: #C65D00;
+      border: 1px solid #FCD9BD;
+      padding: 5px 12px;
+      font-size: 9pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      display: inline-block;
+      margin-bottom: 6px;
+    }
+    .divider {
+      border-top: 2px solid #C65D00;
+      margin: 12px 0 14px 0;
+    }
+    .info-box {
+      border: 1px solid #E5E5E5;
+      background-color: #FAFAFA;
+      padding: 10px 12px;
+    }
+    .info-label {
+      font-size: 8pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      color: #C65D00;
+      margin-bottom: 4px;
+    }
+    .items-table {
+      margin-top: 14px;
+      border: 1px solid #E5E5E5;
+    }
+    .items-table th {
+      background-color: #1F1F1F;
+      color: #FFFFFF;
+      font-size: 8.5pt;
+      font-weight: bold;
+      padding: 8px 7px;
+      text-align: left;
+      border-bottom: 2px solid #C65D00;
+    }
+    .items-table td {
+      padding: 8px 7px;
+      font-size: 9pt;
+      border-bottom: 1px solid #E5E5E5;
+      vertical-align: top;
+    }
+    .text-right {
+      text-align: right;
+    }
+    .summary-table {
+      margin-top: 16px;
+    }
+    .summary-table td {
+      vertical-align: top;
+    }
+    .qr-card {
+      border: 1.5px dashed #C65D00;
+      background-color: #FFF4EA;
+      padding: 10px;
+      text-align: center;
+      width: 175px;
+    }
+    .qr-title {
+      font-size: 8pt;
+      font-weight: bold;
+      color: #C65D00;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .qr-caption {
+      font-size: 7.5pt;
+      color: #6B7280;
+      margin-top: 5px;
+    }
+    .totals-table {
+      border: 1px solid #E5E5E5;
+    }
+    .totals-table td {
+      padding: 7px 10px;
+      font-size: 9.5pt;
+      border-bottom: 1px solid #E5E5E5;
+    }
+    .grand-row td {
+      background-color: #C65D00;
+      color: #FFFFFF;
+      font-size: 11pt;
+      font-weight: bold;
+      border-bottom: none;
+    }
+    .footer-note {
+      margin-top: 18px;
+      padding-top: 10px;
+      border-top: 1px solid #E5E5E5;
+      font-size: 8pt;
+      color: #6B7280;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <!-- Branded Header -->
+  <table class="header-table">
+    <tr>
+      <td style="width: 60%;">
+        <div class="brand-logo-box">QR BILLING</div>
+        <div class="brand-title">
+          {% if distributor_profile and distributor_profile.company_name %}
+            {{ distributor_profile.company_name }}
+          {% else %}
+            Advance Billing System with QR
+          {% endif %}
+        </div>
+        <div class="brand-meta">
+          Issued by: {{ distributor.get_full_name|default:distributor.username }} ({{ distributor.email }})<br>
+          {% if distributor_profile and distributor_profile.phone %}Phone: {{ distributor_profile.phone }}<br>{% endif %}
+          {% if distributor_profile and distributor_profile.address %}Address: {{ distributor_profile.address }}<br>{% endif %}
+          {% if distributor_profile and distributor_profile.gst_number %}GST / Tax ID: {{ distributor_profile.gst_number }}{% endif %}
+        </div>
+      </td>
+      <td style="width: 40%; text-align: right;">
+        <div class="invoice-badge">TAX INVOICE</div>
+        <div style="font-size: 12pt; font-weight: bold; color: #1F1F1F;">{{ invoice.invoice_number }}</div>
+        <div class="brand-meta" style="margin-top: 4px;">
+          Date: {{ invoice.issued_at|date:"d M Y, h:i A" }}<br>
+          Status: <strong>{{ invoice.get_status_display }}</strong><br>
+          Total Items: {{ items|length }}
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="divider"></div>
+
+  <!-- Customer Billing Information -->
+  <table>
+    <tr>
+      <td class="info-box" style="width: 100%;">
+        <div class="info-label">Billed To (Customer)</div>
+        <strong>{{ customer.name }}</strong>{% if customer.company_name %} &mdash; {{ customer.company_name }}{% endif %}<br>
+        Email: {{ customer.email }} &nbsp;|&nbsp; Phone: {{ customer.phone }}<br>
+        Address: {{ customer.full_address }}<br>
+        {% if customer.gst_number %}Customer GST / Tax ID: <strong>{{ customer.gst_number }}</strong>{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <!-- Line Items Table -->
+  <table class="items-table">
+    <thead>
+      <tr>
+        <th style="width: 6%;">#</th>
+        <th style="width: 28%;">Product</th>
+        <th style="width: 10%;" class="text-right">Qty</th>
+        <th style="width: 14%;" class="text-right">Unit Price</th>
+        <th style="width: 12%;" class="text-right">Discount</th>
+        <th style="width: 14%;" class="text-right">GST</th>
+        <th style="width: 16%;" class="text-right">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ forloop.counter }}</td>
+        <td>
+          <strong>{{ item.product_name|default:item.product.name }}</strong>
+          {% if item.product.sku %}<br><span style="font-size: 7.8pt; color: #6B7280;">SKU: {{ item.product.sku }}</span>{% endif %}
+        </td>
+        <td class="text-right">{{ item.quantity }} {{ item.product.unit }}</td>
+        <td class="text-right">Rs. {{ item.unit_price }}</td>
+        <td class="text-right">{{ item.discount_percent }}% (Rs. {{ item.discount_amount }})</td>
+        <td class="text-right">{{ item.gst_rate }}% (Rs. {{ item.gst_amount }})</td>
+        <td class="text-right"><strong>Rs. {{ item.line_total }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <!-- QR Code + Totals Summary -->
+  <table class="summary-table">
+    <tr>
+      <td style="width: 42%;">
+        <div class="qr-card">
+          <div class="qr-title">Scan Invoice QR</div>
+          <img src="{{ qr_data_uri }}" width="128" height="128" alt="Invoice QR Code">
+          <div class="qr-caption">
+            {{ invoice.invoice_number }}<br>
+            {{ customer.name }} &bull; {{ items|length }} item{{ items|length|pluralize }}<br>
+            Total: Rs. {{ invoice.grand_total }}
+          </div>
+        </div>
+      </td>
+      <td style="width: 58%; padding-left: 18px;">
+        <table class="totals-table">
+          <tr>
+            <td>Subtotal (Gross)</td>
+            <td class="text-right">Rs. {{ invoice.subtotal }}</td>
+          </tr>
+          <tr>
+            <td>Total Discount</td>
+            <td class="text-right">- Rs. {{ invoice.total_discount }}</td>
+          </tr>
+          <tr>
+            <td>Total GST</td>
+            <td class="text-right">+ Rs. {{ invoice.total_gst }}</td>
+          </tr>
+          <tr class="grand-row">
+            <td>Grand Total</td>
+            <td class="text-right">Rs. {{ invoice.grand_total }}</td>
+          </tr>
+        </table>
+
+        {% if invoice.notes %}
+        <div style="margin-top: 10px; padding: 8px 10px; border: 1px solid #E5E5E5; background: #FAFAFA; font-size: 8.5pt;">
+          <strong>Notes:</strong> {{ invoice.notes }}
+        </div>
+        {% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <div class="footer-note">
+    Generated by Advance Billing System with QR &bull; Computer-generated digital invoice.
+  </div>
+</body>
+</html>

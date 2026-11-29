@@ -1,0 +1,8 @@
+Django>=5.2
+python-dotenv>=1.0
+xhtml2pdf>=0.2.15
+qrcode>=8.0
+pillow>=10.0
+reportlab>=4.0
+opencv-python-headless>=4.10
+numpy>=2.0

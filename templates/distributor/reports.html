@@ -1,0 +1,156 @@
+{% extends "distributor/base.html" %}
+
+{% block title %}Date-Range Reports - Advance Billing System with QR{% endblock %}
+
+{% block breadcrumb %}
+  <span class="crumb-muted">Management</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">Billing Reports</span>
+{% endblock %}
+
+{% block workspace_messages %}
+  {% if messages %}
+  <div class="messages-container toast-stack" role="alert" aria-live="polite">
+    {% for message in messages %}
+      <div class="alert alert-dismissible alert-toast alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
+        <div class="alert-content"><span>{{ message }}</span></div>
+        <button type="button" class="alert-close-btn" data-dismiss-alert aria-label="Dismiss alert">&times;</button>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endblock %}
+
+{% block workspace_content %}
+<div class="dashboard-card" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <h1 class="dashboard-title">Sales &amp; Billing Reports</h1>
+      <p class="brand-subtitle">Filter invoices by date range, review totals collected, and export as PDF</p>
+    </div>
+    {% if report_generated %}
+      <a
+        href="{% url 'distributor_reports_pdf' %}?start_date={{ report_start_date|date:'Y-m-d' }}&end_date={{ report_end_date|date:'Y-m-d' }}&status={{ report_form.status.value|default:'' }}&generate_report=1"
+        class="btn-submit"
+        id="btn-download-distributor-report-pdf"
+        style="width: auto; margin-top: 0; padding: 0.65rem 1.25rem; text-decoration: none;"
+      >
+        Download Report as PDF
+      </a>
+    {% else %}
+      <a
+        href="{% url 'distributor_reports_pdf' %}"
+        class="btn-secondary"
+        id="btn-download-distributor-report-pdf"
+      >
+        Download Report as PDF
+      </a>
+    {% endif %}
+  </div>
+
+  <!-- Date Range Report Generation Form -->
+  <form method="get" action="{% url 'distributor_reports' %}" novalidate class="date-range-report-form" id="distributor-report-form">
+    <input type="hidden" name="generate_report" value="1">
+    <div class="form-row-3">
+      <div class="form-group">
+        <label for="report_start_date" class="form-label form-label-required">Start Date</label>
+        {{ report_form.start_date }}
+        {% if report_form.start_date.errors %}
+          <div class="field-error-msg visible"><span>{{ report_form.start_date.errors.0 }}</span></div>
+        {% endif %}
+      </div>
+      <div class="form-group">
+        <label for="report_end_date" class="form-label form-label-required">End Date</label>
+        {{ report_form.end_date }}
+        {% if report_form.end_date.errors %}
+          <div class="field-error-msg visible"><span>{{ report_form.end_date.errors.0 }}</span></div>
+        {% endif %}
+      </div>
+      <div class="form-group">
+        <label for="report_status" class="form-label">Status Filter</label>
+        {{ report_form.status }}
+      </div>
+    </div>
+
+    <div class="field-error-msg {% if report_form.non_field_errors %}visible{% endif %}" id="error-date-range" role="alert" style="margin-bottom: 0.75rem;">
+      <span>{% if report_form.non_field_errors %}{{ report_form.non_field_errors.0 }}{% endif %}</span>
+    </div>
+
+    <div style="display: flex; justify-content: flex-end; gap: 0.75rem; flex-wrap: wrap;">
+      <a href="{% url 'distributor_reports' %}" class="btn-secondary">Reset</a>
+      <button type="submit" class="btn-submit" id="btn-generate-report" style="width: auto; margin-top: 0; padding: 0.75rem 1.5rem;">
+        Generate Report
+      </button>
+    </div>
+  </form>
+
+  <!-- Report Metrics -->
+  <div class="dashboard-meta" style="margin-top: 1.25rem; margin-bottom: 0;">
+    <div class="meta-box">
+      <div class="meta-box-label">Total Invoices {% if report_generated %}in Range{% endif %}</div>
+      <div class="meta-box-value" id="report-total-invoices">{{ range_invoice_count|default:0 }}</div>
+    </div>
+    <div class="meta-box" style="background: #ECFDF5; border-color: #A7F3D0;">
+      <div class="meta-box-label" style="color: #065F46;">Amount Collected (Paid)</div>
+      <div class="meta-box-value" style="color: #065F46;" id="report-amount-collected">&#8377;{{ range_amount_collected|default:"0.00" }}</div>
+    </div>
+    <div class="meta-box" style="background: var(--color-soft-orange); border-color: var(--accent-border);">
+      <div class="meta-box-label" style="color: var(--accent-primary);">Total Billed Value</div>
+      <div class="meta-box-value" style="color: var(--accent-primary);">&#8377;{{ range_total_billed|default:"0.00" }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Filtered Invoices Table -->
+<div class="dashboard-card">
+  <div class="dashboard-header">
+    <div>
+      <h2 class="dashboard-title">Matching Invoices</h2>
+      <p class="brand-subtitle">
+        {% if report_generated %}
+          Showing invoices from {{ report_start_date|date:"d M Y" }} to {{ report_end_date|date:"d M Y" }}
+        {% else %}
+          Showing all distributor invoices
+        {% endif %}
+      </p>
+    </div>
+  </div>
+
+  {% if range_invoices %}
+    <div class="table-responsive">
+      <table class="customer-table">
+        <thead>
+          <tr>
+            <th>Invoice #</th>
+            <th>Customer</th>
+            <th>Product Summary</th>
+            <th>Total Bill</th>
+            <th>Status</th>
+            <th>Date</th>
+            <th>PDF</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for inv in range_invoices %}
+          <tr>
+            <td><span class="accent-id">{{ inv.invoice_number }}</span></td>
+            <td><strong>{{ inv.customer.name }}</strong></td>
+            <td>{{ inv.product_summary }}</td>
+            <td><strong>&#8377;{{ inv.grand_total }}</strong></td>
+            <td>
+              <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
+                {{ inv.get_status_display }}
+              </span>
+            </td>
+            <td>{{ inv.issued_at|date:"d M Y, h:i A" }}</td>
+            <td><a href="{% url 'invoice_pdf' inv.id %}?download=1" class="btn-action">PDF</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p style="font-size: 0.9rem; color: var(--text-secondary);">No invoices found within the selected date range.</p>
+  {% endif %}
+</div>
+{% endblock %}

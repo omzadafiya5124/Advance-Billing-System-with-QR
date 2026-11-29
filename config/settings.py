@@ -88,6 +88,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'apps.authentication.context_processors.distributor_shell_context',
             ],
         },
     },
@@ -177,4 +178,10 @@ DEFAULT_FROM_EMAIL = os.environ.get(
 )
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 EMAIL_TIMEOUT = 15
+
+# PDF Export & QR Code Configuration
+PDF_GENERATOR = 'xhtml2pdf'
+PDF_PAGE_SIZE = 'A4'
+QR_CODE_BOX_SIZE = int(os.environ.get('QR_CODE_BOX_SIZE', 6))
+QR_CODE_BORDER = int(os.environ.get('QR_CODE_BORDER', 4))
 

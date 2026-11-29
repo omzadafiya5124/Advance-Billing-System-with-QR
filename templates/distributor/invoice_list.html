@@ -1,0 +1,458 @@
+{% extends "distributor/base.html" %}
+
+{% block title %}Invoices &amp; QR Billing - Advance Billing System with QR{% endblock %}
+
+{% block breadcrumb %}
+  <span class="crumb-muted">Management</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">
+    {% if form_mode == 'create' %}Create Invoice{% elif form_mode == 'detail' and selected_invoice %}Invoice {{ selected_invoice.invoice_number }}{% else %}Invoices ({{ total_count }}){% endif %}
+  </span>
+{% endblock %}
+
+{% block workspace_messages %}
+  {% if messages %}
+  <div class="messages-container toast-stack" role="alert" aria-live="polite">
+    {% for message in messages %}
+      <div class="alert alert-dismissible alert-toast alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
+        <div class="alert-content">
+          <span>{{ message }}</span>
+        </div>
+        <button type="button" class="alert-close-btn" data-dismiss-alert aria-label="Dismiss alert">&times;</button>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endblock %}
+
+{% block workspace_content %}
+{{ products_catalog|json_script:"invoice-products-data" }}
+
+{% if form_mode == 'detail' and selected_invoice %}
+<!-- Invoice View / Detail Card with Download as PDF Button -->
+<div class="dashboard-card" id="invoice-detail-panel" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <div class="brand-badge" style="margin-bottom: 0.45rem;">Invoice View</div>
+      <h1 class="dashboard-title">Invoice {{ selected_invoice.invoice_number }}</h1>
+      <p class="brand-subtitle">
+        Issued on {{ selected_invoice.issued_at|date:"d M Y, h:i A" }} &bull;
+        Status: <strong>{{ selected_invoice.get_status_display }}</strong>
+      </p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+      <a href="{% url 'invoice_list' %}" class="btn-secondary">Back to All Invoices</a>
+      <a
+        href="{% url 'invoice_pdf' selected_invoice.id %}?download=1"
+        class="btn-submit"
+        id="btn-download-invoice-pdf"
+        style="width: auto; margin-top: 0; padding: 0.65rem 1.25rem; text-decoration: none;"
+      >
+        Download Invoice as PDF
+      </a>
+    </div>
+  </div>
+
+  <div class="dash-top-grid" style="margin-bottom: 1rem;">
+    <div>
+      <div class="meta-box" style="margin-bottom: 1rem;">
+        <div class="meta-box-label">Billed To (Customer)</div>
+        <div class="meta-box-value" style="font-size: 1rem;">{{ selected_invoice.customer.name }}</div>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">
+          {{ selected_invoice.customer.email }} &bull; {{ selected_invoice.customer.phone }}<br>
+          {{ selected_invoice.customer.full_address }}
+          {% if selected_invoice.customer.gst_number %}<br>GST / Tax ID: <strong>{{ selected_invoice.customer.gst_number }}</strong>{% endif %}
+        </p>
+      </div>
+
+      <div class="table-responsive">
+        <table class="customer-table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Qty</th>
+              <th>Unit Price</th>
+              <th>Discount</th>
+              <th>GST</th>
+              <th>Line Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for it in selected_items %}
+            <tr>
+              <td><strong>{{ it.product_name|default:it.product.name }}</strong></td>
+              <td>{{ it.quantity }} {{ it.product.unit }}</td>
+              <td>&#8377;{{ it.unit_price }}</td>
+              <td>{{ it.discount_percent }}% (-&#8377;{{ it.discount_amount }})</td>
+              <td>{{ it.gst_rate }}% (+&#8377;{{ it.gst_amount }})</td>
+              <td><strong>&#8377;{{ it.line_total }}</strong></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div>
+      <div class="meta-box" style="text-align: center; margin-bottom: 1rem; background: var(--color-soft-orange); border-color: var(--accent-border);">
+        <div class="meta-box-label" style="color: var(--accent-primary);">Embedded Invoice QR</div>
+        <img src="{{ selected_invoice.qr_data_uri }}" alt="Invoice QR Code" width="160" height="160" style="display: inline-block; border-radius: 8px; margin: 0.4rem 0;">
+        <div style="font-size: 0.78rem; color: var(--text-secondary);">Scan to verify {{ selected_invoice.invoice_number }}</div>
+      </div>
+
+      <div class="meta-box">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem; font-size: 0.88rem;">
+          <span>Subtotal</span><strong>&#8377;{{ selected_invoice.subtotal }}</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem; font-size: 0.88rem;">
+          <span>Total Discount</span><strong style="color: #065F46;">- &#8377;{{ selected_invoice.total_discount }}</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.65rem; font-size: 0.88rem;">
+          <span>Total GST</span><strong>+ &#8377;{{ selected_invoice.total_gst }}</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding-top: 0.65rem; border-top: 1px solid var(--color-border-gray); font-size: 1.05rem;">
+          <strong>Grand Total</strong><strong style="color: var(--accent-primary);">&#8377;{{ selected_invoice.grand_total }}</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Unified Dynamic Multi-Product Invoice Creation Panel -->
+<div id="invoice-form-panel" class="dashboard-card {% if form_mode != 'create' %}is-collapsed{% endif %}" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <h1 class="dashboard-title">Create New Invoice</h1>
+      <p class="brand-subtitle">Select customer &amp; products, apply GST &amp; discounts dynamically, and generate QR invoice</p>
+    </div>
+    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="invoice-form-panel">Close Form</button>
+      {% else %}
+        <a href="{% url 'invoice_list' %}" class="btn-secondary">Back to Invoices</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if not has_customers or not has_products %}
+    <div class="alert alert-warning" style="margin-bottom: 1rem;">
+      <span>
+        Before creating an invoice, please make sure you have at least one
+        {% if not has_customers %}<a href="{% url 'customer_add' %}" style="font-weight: 700; color: inherit;">Customer</a>{% endif %}
+        {% if not has_customers and not has_products %} and {% endif %}
+        {% if not has_products %}<a href="{% url 'product_add' %}" style="font-weight: 700; color: inherit;">Product</a>{% endif %}.
+      </span>
+    </div>
+  {% endif %}
+
+  <form method="post" action="{% url 'invoice_create' %}" novalidate autocomplete="off" id="invoice-create-form">
+    {% csrf_token %}
+    {{ item_formset.management_form }}
+
+    <!-- Invoice Header Fields -->
+    <div class="form-row-3">
+      <div class="form-group">
+        <label for="inv_customer" class="form-label form-label-required">Customer</label>
+        {{ invoice_form.customer }}
+        {% if invoice_form.customer.errors %}
+          <div class="field-error-msg visible"><span>{{ invoice_form.customer.errors.0 }}</span></div>
+        {% endif %}
+      </div>
+
+      <div class="form-group">
+        <label for="inv_status" class="form-label">Payment Status</label>
+        {{ invoice_form.status }}
+      </div>
+
+      <div class="form-group">
+        <label for="inv_notes" class="form-label">Notes <span style="color: var(--text-muted); font-weight: 400;">(Optional)</span></label>
+        {{ invoice_form.notes }}
+      </div>
+    </div>
+
+    <!-- Dynamic Multi-Product Line Items -->
+    <div class="section-divider">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.85rem; flex-wrap: wrap; gap: 0.5rem;">
+        <div class="section-heading" style="margin-bottom: 0;">Invoice Line Items</div>
+        <button type="button" class="btn-action" id="btn-add-invoice-row">+ Add Product Row</button>
+      </div>
+
+      <div class="table-responsive">
+        <table class="customer-table invoice-items-table" id="invoice-items-table">
+          <thead>
+            <tr>
+              <th style="min-width: 210px;">Product</th>
+              <th style="width: 90px;">Unit Price</th>
+              <th style="width: 90px;">Qty</th>
+              <th style="width: 95px;">GST (%)</th>
+              <th style="width: 105px;">Discount (%)</th>
+              <th style="width: 115px;">Item Total</th>
+              <th style="width: 75px;">Action</th>
+            </tr>
+          </thead>
+          <tbody id="invoice-items-tbody">
+            {% for item_form in item_formset %}
+            <tr class="invoice-item-row">
+              <td>
+                {{ item_form.product }}
+                <div class="inv-stock-hint" style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.25rem;"></div>
+                {% if item_form.product.errors %}
+                  <div class="field-error-msg visible"><span>{{ item_form.product.errors.0 }}</span></div>
+                {% endif %}
+              </td>
+              <td>
+                <span class="inv-unit-price-display">&#8377;0.00</span>
+              </td>
+              <td>
+                {{ item_form.quantity }}
+                {% if item_form.quantity.errors %}
+                  <div class="field-error-msg visible"><span>{{ item_form.quantity.errors.0 }}</span></div>
+                {% endif %}
+              </td>
+              <td>
+                {{ item_form.gst_rate }}
+              </td>
+              <td>
+                {{ item_form.discount_percent }}
+              </td>
+              <td>
+                <strong class="inv-row-total-display">&#8377;0.00</strong>
+              </td>
+              <td>
+                <span class="is-collapsed">{{ item_form.DELETE }}</span>
+                <button type="button" class="btn-action btn-action-danger btn-remove-invoice-row">Remove</button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Hidden Empty Row Template for JS Cloning -->
+      <table class="is-collapsed" aria-hidden="true">
+        <tbody id="empty-invoice-row-template">
+          <tr class="invoice-item-row">
+            <td>
+              {{ item_formset.empty_form.product }}
+              <div class="inv-stock-hint" style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.25rem;"></div>
+            </td>
+            <td><span class="inv-unit-price-display">&#8377;0.00</span></td>
+            <td>{{ item_formset.empty_form.quantity }}</td>
+            <td>{{ item_formset.empty_form.gst_rate }}</td>
+            <td>{{ item_formset.empty_form.discount_percent }}</td>
+            <td><strong class="inv-row-total-display">&#8377;0.00</strong></td>
+            <td>
+              <span class="is-collapsed">{{ item_formset.empty_form.DELETE }}</span>
+              <button type="button" class="btn-action btn-action-danger btn-remove-invoice-row">Remove</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- Live Invoice Totals Summary -->
+      <div class="invoice-summary-bar">
+        <div class="invoice-summary-item">
+          <span>Subtotal</span>
+          <strong id="inv-summary-subtotal">&#8377;0.00</strong>
+        </div>
+        <div class="invoice-summary-item">
+          <span>Total Discount</span>
+          <strong id="inv-summary-discount" style="color: #065F46;">- &#8377;0.00</strong>
+        </div>
+        <div class="invoice-summary-item">
+          <span>Total GST</span>
+          <strong id="inv-summary-gst">+ &#8377;0.00</strong>
+        </div>
+        <div class="invoice-summary-item invoice-summary-grand">
+          <span>Grand Total</span>
+          <strong id="inv-summary-grand">&#8377;0.00</strong>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; flex-wrap: wrap; margin-top: 1.25rem;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="invoice-form-panel">Cancel</button>
+      {% else %}
+        <a href="{% url 'invoice_list' %}" class="btn-secondary">Cancel</a>
+      {% endif %}
+      <button type="submit" class="btn-submit" id="btn-submit-invoice" style="width: auto; margin-top: 0; padding: 0.85rem 1.75rem;">
+        <span>Save &amp; Generate QR Invoice</span>
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Existing Invoices Directory Card -->
+<div class="dashboard-card">
+  <div class="dashboard-header">
+    <div>
+      <h2 class="dashboard-title">Invoices &amp; QR Billing History</h2>
+      <p class="brand-subtitle">
+        Dynamic records retrieved from Invoice &amp; InvoiceItem &bull; {{ paid_count }} paid of {{ total_count }}
+      </p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+      {% if form_mode == 'list' %}
+        <button
+          type="button"
+          class="btn-submit"
+          style="width: auto; margin-top: 0; padding: 0.65rem 1.15rem;"
+          id="btn-toggle-invoice-form"
+          data-toggle-panel="invoice-form-panel"
+        >
+          + Create Invoice
+        </button>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Search & Status Filter -->
+  <form method="get" action="{% url 'invoice_list' %}" style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+    <input
+      type="text"
+      name="q"
+      value="{{ query }}"
+      class="form-input no-icon"
+      placeholder="Search by invoice #, customer name, email, or product..."
+      style="flex: 2; min-width: 220px;"
+    >
+    <select name="status" class="form-input no-icon" style="flex: 1; min-width: 140px;">
+      <option value="">All Statuses</option>
+      {% for val, label in status_choices %}
+        <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn-secondary">Search</button>
+    {% if query or status_filter %}
+      <a href="{% url 'invoice_list' %}" class="btn-secondary">Clear</a>
+    {% endif %}
+  </form>
+
+  {% if invoices %}
+    <div class="table-responsive">
+      <table class="customer-table">
+        <thead>
+          <tr>
+            <th>Invoice #</th>
+            <th>Customer</th>
+            <th>Product Summary</th>
+            <th>Total Bill</th>
+            <th>Status</th>
+            <th>Date</th>
+            <th>QR &amp; PDF</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for inv in invoices %}
+          <tr>
+            <td><span class="accent-id">{{ inv.invoice_number }}</span></td>
+            <td>
+              <strong>{{ inv.customer.name }}</strong>
+              <div style="font-size: 0.76rem; color: var(--text-secondary);">{{ inv.customer.phone }}</div>
+            </td>
+            <td>
+              <span>{{ inv.product_summary }}</span>
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ inv.items.count }} item{{ inv.items.count|pluralize }}</div>
+            </td>
+            <td><strong>&#8377;{{ inv.grand_total }}</strong></td>
+            <td>
+              <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
+                {{ inv.get_status_display }}
+              </span>
+            </td>
+            <td>{{ inv.issued_at|date:"d M Y, h:i A" }}</td>
+            <td>
+              <div class="table-actions">
+                <a href="{% url 'invoice_detail' inv.id %}" class="btn-action" id="view-inv-{{ inv.id }}">View</a>
+                <button
+                  type="button"
+                  class="btn-action"
+                  data-open-qr
+                  data-qr-src="{{ inv.qr_data_uri }}"
+                  data-inv-number="{{ inv.invoice_number }}"
+                  data-inv-customer="{{ inv.customer.name }}"
+                  data-inv-total="&#8377;{{ inv.grand_total }}"
+                  data-inv-summary="{{ inv.product_summary }}"
+                  id="qr-btn-{{ inv.id }}"
+                >
+                  QR Code
+                </button>
+                <a href="{% url 'invoice_pdf' inv.id %}?download=1" class="btn-action" id="pdf-btn-{{ inv.id }}">Export PDF</a>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination-bar" aria-label="Invoice pagination">
+      <div class="pagination-info">
+        Showing page <strong>{{ page_obj.number }}</strong> of <strong>{{ page_obj.paginator.num_pages }}</strong>
+        ({{ page_obj.paginator.count }} invoice{{ page_obj.paginator.count|pluralize }})
+      </div>
+      <div class="pagination-links">
+        {% if page_obj.has_previous %}
+          <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}">&laquo; Prev</a>
+        {% else %}
+          <span class="page-link disabled">&laquo; Prev</span>
+        {% endif %}
+
+        {% for num in page_obj.paginator.page_range %}
+          {% if page_obj.number == num %}
+            <span class="page-link active">{{ num }}</span>
+          {% else %}
+            <a class="page-link" href="?page={{ num }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}">{{ num }}</a>
+          {% endif %}
+        {% endfor %}
+
+        {% if page_obj.has_next %}
+          <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}">Next &raquo;</a>
+        {% else %}
+          <span class="page-link disabled">Next &raquo;</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  {% else %}
+    <div style="text-align: center; padding: 2.5rem 1rem; border: 1px dashed var(--color-border-dark); border-radius: var(--radius-md); background: #FAFAFA;">
+      <p style="font-size: 1rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.4rem;">
+        {% if query or status_filter %}No invoices matched your search filter.{% else %}No invoices created yet.{% endif %}
+      </p>
+      <p style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 1rem;">
+        Create your first multi-product invoice with live GST calculation, QR code, and PDF export.
+      </p>
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-submit" style="width: auto; display: inline-flex; margin-top: 0;" data-toggle-panel="invoice-form-panel">+ Create First Invoice</button>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+
+<!-- QR Code Preview Modal -->
+<div class="modal-backdrop" id="qr-preview-modal" role="dialog" aria-modal="true" aria-labelledby="qr-modal-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title" id="qr-modal-title">Invoice QR Code</h3>
+      <button type="button" class="alert-close-btn" data-close-qr-modal aria-label="Close modal">&times;</button>
+    </div>
+    <div class="modal-body" style="text-align: center;">
+      <div style="display: inline-block; padding: 0.9rem; background: var(--color-soft-orange); border: 1.5px dashed var(--accent-primary); border-radius: var(--radius-md); margin-bottom: 0.9rem;">
+        <img id="qr-modal-img" src="" alt="Invoice QR Code" width="180" height="180" style="display: block; border-radius: 6px;">
+      </div>
+      <div style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary);" id="qr-modal-inv"></div>
+      <div style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 0.25rem;" id="qr-modal-customer"></div>
+      <div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 0.25rem;" id="qr-modal-summary"></div>
+      <div style="font-size: 1.1rem; font-weight: 700; color: var(--accent-primary); margin-top: 0.5rem;" id="qr-modal-total"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" data-close-qr-modal>Close</button>
+    </div>
+  </div>
+</div>
+{% endblock %}

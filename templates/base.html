@@ -13,6 +13,7 @@
 </head>
 <body class="{% block body_class %}{% endblock %}">
 
+  {% block shell %}
   <div class="auth-wrapper">
     {% block content %}{% endblock %}
   </div>
@@ -20,6 +21,7 @@
   <footer class="app-footer">
     <p>&copy; {% now "Y" %} Advance Billing System with QR &bull; Secure Enterprise Portal</p>
   </footer>
+  {% endblock %}
 
   <script src="{% static 'js/auth.js' %}"></script>
   {% block extra_js %}{% endblock %}

@@ -1,7 +1,8 @@
+from decimal import Decimal
 from django.test import TestCase, Client
 from django.urls import reverse
 from django.contrib.auth.models import User
-from apps.authentication.models import UserProfile
+from apps.authentication.models import UserProfile, Customer, Product, Invoice, InvoiceItem
 
 
 class AuthenticationTests(TestCase):
@@ -639,3 +640,1072 @@ class Day2EnvironmentConfigurationTests(TestCase):
         self.assertEqual(settings.OTP_MAX_ATTEMPTS, 5)
         self.assertTrue(bool(settings.EMAIL_BACKEND))
         self.assertTrue(bool(settings.DEFAULT_FROM_EMAIL))
+
+
+class DistributorProfileTests(TestCase):
+    """
+    Tests for the Distributor Profile page showing name, email, phone, role, etc.
+    """
+
+    def setUp(self):
+        self.client = Client()
+        self.dist_user = User.objects.create_user(
+            username='profile_dist@partner.com',
+            email='profile_dist@partner.com',
+            password='DistributorPassword123!',
+            first_name='Aarav Traders'
+        )
+        self.dist_user.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.dist_user.profile.phone = '+91 9876543210'
+        self.dist_user.profile.save()
+
+        self.admin_user = User.objects.create_user(
+            username='admin_profile_test',
+            email='admin_profile@enterprise.com',
+            password='AdminPassword123!',
+            is_staff=True
+        )
+        self.admin_user.profile.role = UserProfile.Role.ADMIN
+        self.admin_user.profile.save()
+
+    def test_profile_requires_login(self):
+        """Unauthenticated access to distributor profile redirects to distributor login."""
+        response = self.client.get(reverse('distributor_profile'), follow=True)
+        self.assertRedirects(response, reverse('distributor_login'))
+
+    def test_admin_cannot_access_distributor_profile(self):
+        """Admin user is blocked from accessing the distributor profile page."""
+        self.client.force_login(self.admin_user)
+        response = self.client.get(reverse('distributor_profile'), follow=True)
+        self.assertRedirects(response, reverse('distributor_login'))
+        self.assertContains(response, 'Access denied. You do not have distributor privileges.')
+
+    def test_distributor_profile_displays_user_details(self):
+        """Distributor profile renders name, email, phone, role, and account details."""
+        self.client.force_login(self.dist_user)
+        response = self.client.get(reverse('distributor_profile'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'distributor/profile.html')
+        self.assertContains(response, 'Distributor Profile')
+        self.assertContains(response, 'Aarav Traders')
+        self.assertContains(response, 'profile_dist@partner.com')
+        self.assertContains(response, '+91 9876543210')
+        self.assertContains(response, 'Distributor')
+
+
+class CustomerModuleTests(TestCase):
+    """
+    Tests for Customer model, Add Customer form validations, success alert, and directory listing.
+    """
+
+    def setUp(self):
+        self.client = Client()
+        self.dist_user = User.objects.create_user(
+            username='dist_cust@partner.com',
+            email='dist_cust@partner.com',
+            password='DistributorPassword123!',
+            first_name='Partner One'
+        )
+        self.dist_user.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.dist_user.profile.save()
+
+        self.other_dist = User.objects.create_user(
+            username='dist_other@partner.com',
+            email='dist_other@partner.com',
+            password='DistributorPassword123!',
+            first_name='Partner Two'
+        )
+        self.other_dist.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.other_dist.profile.save()
+
+        self.admin_user = User.objects.create_user(
+            username='admin_cust',
+            email='admin_cust@enterprise.com',
+            password='AdminPassword123!',
+            is_staff=True
+        )
+        self.admin_user.profile.role = UserProfile.Role.ADMIN
+        self.admin_user.profile.save()
+
+    def test_customer_model_creation_and_full_address(self):
+        """Customer model stores name, email, phone, address, and optional billing fields."""
+        customer = Customer.objects.create(
+            distributor=self.dist_user,
+            name='Rohan Mehta',
+            email='rohan@example.com',
+            phone='9876543210',
+            company_name='Mehta Mart',
+            address='12 MG Road',
+            city='Ahmedabad',
+            state='Gujarat',
+            postal_code='380001',
+            gst_number='24ABCDE1234F1Z5'
+        )
+        self.assertEqual(str(customer), 'Rohan Mehta (rohan@example.com)')
+        self.assertEqual(customer.full_address(), '12 MG Road, Ahmedabad, Gujarat, 380001')
+
+    def test_add_customer_requires_distributor_login(self):
+        """Anonymous and Admin users cannot access add customer page."""
+        anon_res = self.client.get(reverse('customer_add'), follow=True)
+        self.assertRedirects(anon_res, reverse('distributor_login'))
+
+        self.client.force_login(self.admin_user)
+        admin_res = self.client.get(reverse('customer_add'), follow=True)
+        self.assertRedirects(admin_res, reverse('distributor_login'))
+
+    def test_add_customer_page_renders(self):
+        """Authenticated distributor can view Add New Customer form."""
+        self.client.force_login(self.dist_user)
+        response = self.client.get(reverse('customer_add'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'distributor/customer_list.html')
+        self.assertContains(response, 'Add New Customer')
+        self.assertContains(response, 'Customer Name')
+        self.assertContains(response, 'Email Address')
+        self.assertContains(response, 'Phone Number')
+        self.assertContains(response, 'Street / Billing Address')
+
+    def test_add_customer_validation_errors(self):
+        """Invalid inputs trigger clear field validation errors."""
+        self.client.force_login(self.dist_user)
+
+        res_name = self.client.post(reverse('customer_add'), {
+            'name': '',
+            'email': 'valid@customer.com',
+            'phone': '9876543210',
+            'address': '123 Main Street',
+        })
+        self.assertEqual(res_name.status_code, 200)
+        self.assertContains(res_name, 'Customer name is required.')
+
+        res_email = self.client.post(reverse('customer_add'), {
+            'name': 'Valid Customer',
+            'email': 'bad-email',
+            'phone': '9876543210',
+            'address': '123 Main Street',
+        })
+        self.assertContains(res_email, 'Enter a valid email address.')
+
+        res_phone = self.client.post(reverse('customer_add'), {
+            'name': 'Valid Customer',
+            'email': 'valid@customer.com',
+            'phone': '123',
+            'address': '123 Main Street',
+        })
+        self.assertContains(res_phone, 'Please enter a valid phone number')
+
+        res_addr = self.client.post(reverse('customer_add'), {
+            'name': 'Valid Customer',
+            'email': 'valid@customer.com',
+            'phone': '9876543210',
+            'address': '12',
+        })
+        self.assertContains(res_addr, 'Please enter a complete address')
+
+    def test_add_customer_success_creates_record_and_shows_alert(self):
+        """Valid submission stores Customer in DB and displays success alert."""
+        self.client.force_login(self.dist_user)
+        response = self.client.post(reverse('customer_add'), {
+            'name': 'Kiran Patel',
+            'email': 'Kiran.Patel@Shop.com',
+            'phone': '+91 9876543210',
+            'company_name': 'Patel Electronics',
+            'address': '45 Ring Road, Navrangpura',
+            'city': 'Ahmedabad',
+            'state': 'Gujarat',
+            'postal_code': '380009',
+            'gst_number': '24abcde1234f1z5',
+            'notes': 'Preferred morning delivery'
+        }, follow=True)
+
+        self.assertRedirects(response, reverse('customer_add'))
+        self.assertContains(response, "Customer &#x27;Kiran Patel&#x27; has been added successfully!")
+
+        customer = Customer.objects.filter(distributor=self.dist_user, email='kiran.patel@shop.com').first()
+        self.assertIsNotNone(customer)
+        self.assertEqual(customer.name, 'Kiran Patel')
+        self.assertEqual(customer.gst_number, '24ABCDE1234F1Z5')
+
+    def test_duplicate_customer_email_rejected_for_same_distributor(self):
+        """Duplicate email for same distributor is rejected while another distributor can reuse it."""
+        Customer.objects.create(
+            distributor=self.dist_user,
+            name='Existing Customer',
+            email='dup@customer.com',
+            phone='9876543210',
+            address='101 Market Yard'
+        )
+        self.client.force_login(self.dist_user)
+        res_dup = self.client.post(reverse('customer_add'), {
+            'name': 'Another Name',
+            'email': 'dup@customer.com',
+            'phone': '9123456789',
+            'address': '202 Station Road'
+        })
+        self.assertEqual(res_dup.status_code, 200)
+        self.assertContains(res_dup, 'A customer with this email address already exists.')
+
+        self.client.force_login(self.other_dist)
+        res_other = self.client.post(reverse('customer_add'), {
+            'name': 'Other Dist Customer',
+            'email': 'dup@customer.com',
+            'phone': '9123456789',
+            'address': '202 Station Road'
+        }, follow=True)
+        self.assertRedirects(res_other, reverse('customer_add'))
+        self.assertEqual(Customer.objects.filter(email='dup@customer.com').count(), 2)
+
+    def test_customer_list_scoped_and_searchable(self):
+        """Customer list only shows logged-in distributor's customers and supports search."""
+        Customer.objects.create(
+            distributor=self.dist_user,
+            name='Alpha Traders',
+            email='alpha@traders.com',
+            phone='9998887776',
+            address='10 Trade Center',
+            city='Surat'
+        )
+        Customer.objects.create(
+            distributor=self.other_dist,
+            name='Hidden Customer',
+            email='hidden@other.com',
+            phone='8887776665',
+            address='99 Secret Lane'
+        )
+
+        self.client.force_login(self.dist_user)
+        res = self.client.get(reverse('customer_list'))
+        self.assertEqual(res.status_code, 200)
+        self.assertTemplateUsed(res, 'distributor/customer_list.html')
+        self.assertContains(res, 'Alpha Traders')
+        self.assertNotContains(res, 'Hidden Customer')
+
+        res_search = self.client.get(reverse('customer_list'), {'q': 'Surat'})
+        self.assertContains(res_search, 'Alpha Traders')
+
+
+class DistributorProfileUpdateTests(TestCase):
+    """Tests for updating distributor profile fields with validation and DB persistence."""
+
+    def setUp(self):
+        self.client = Client()
+        self.dist_user = User.objects.create_user(
+            username='edit_prof@partner.com',
+            email='edit_prof@partner.com',
+            password='DistributorPassword123!',
+            first_name='Initial Partner'
+        )
+        self.dist_user.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.dist_user.profile.phone = '9876543210'
+        self.dist_user.profile.save()
+
+        self.other_user = User.objects.create_user(
+            username='taken@partner.com',
+            email='taken@partner.com',
+            password='DistributorPassword123!',
+            first_name='Taken User'
+        )
+
+    def test_profile_edit_page_renders_prefilled(self):
+        self.client.force_login(self.dist_user)
+        res = self.client.get(reverse('distributor_profile_edit'))
+        self.assertEqual(res.status_code, 200)
+        self.assertTemplateUsed(res, 'distributor/profile.html')
+        self.assertContains(res, 'Initial Partner')
+        self.assertContains(res, 'edit_prof@partner.com')
+
+    def test_profile_edit_validation_and_save(self):
+        self.client.force_login(self.dist_user)
+
+        # Duplicate email rejected
+        res_dup = self.client.post(reverse('distributor_profile_edit'), {
+            'full_name': 'Updated Partner',
+            'email': 'taken@partner.com',
+            'phone': '9123456789',
+        })
+        self.assertEqual(res_dup.status_code, 200)
+        self.assertContains(res_dup, 'Another account is already using this email address.')
+
+        # Valid update persists to DB
+        res_ok = self.client.post(reverse('distributor_profile_edit'), {
+            'full_name': 'Updated Partner',
+            'email': 'updated_prof@partner.com',
+            'phone': '+91 9123456789',
+            'company_name': 'Partner Logistics',
+            'address': '101 Commercial Hub',
+            'gst_number': '24abcde1234f1z5',
+        }, follow=True)
+        self.assertRedirects(res_ok, reverse('distributor_profile'))
+        self.assertContains(res_ok, 'Your distributor profile has been updated successfully!')
+
+        self.dist_user.refresh_from_db()
+        self.dist_user.profile.refresh_from_db()
+        self.assertEqual(self.dist_user.first_name, 'Updated Partner')
+        self.assertEqual(self.dist_user.email, 'updated_prof@partner.com')
+        self.assertEqual(self.dist_user.profile.phone, '+91 9123456789')
+        self.assertEqual(self.dist_user.profile.company_name, 'Partner Logistics')
+        self.assertEqual(self.dist_user.profile.gst_number, '24ABCDE1234F1Z5')
+
+
+class CustomerEditAndDeleteTests(TestCase):
+    """Tests for updating and deleting customers with ownership checks and modal deletion."""
+
+    def setUp(self):
+        self.client = Client()
+        self.dist_user = User.objects.create_user(
+            username='cust_crud@partner.com',
+            email='cust_crud@partner.com',
+            password='DistributorPassword123!'
+        )
+        self.dist_user.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.dist_user.profile.save()
+
+        self.other_dist = User.objects.create_user(
+            username='cust_other@partner.com',
+            email='cust_other@partner.com',
+            password='DistributorPassword123!'
+        )
+        self.other_dist.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.other_dist.profile.save()
+
+        self.customer = Customer.objects.create(
+            distributor=self.dist_user,
+            name='Original Client',
+            email='client@shop.com',
+            phone='9876543210',
+            address='12 Market Street',
+            city='Rajkot'
+        )
+
+    def test_customer_edit_prefilled_and_updates_db(self):
+        self.client.force_login(self.dist_user)
+        res_get = self.client.get(reverse('customer_edit', args=[self.customer.id]))
+        self.assertEqual(res_get.status_code, 200)
+        self.assertTemplateUsed(res_get, 'distributor/customer_list.html')
+        self.assertContains(res_get, 'Original Client')
+
+        res_post = self.client.post(reverse('customer_edit', args=[self.customer.id]), {
+            'name': 'Updated Client',
+            'email': 'client@shop.com',
+            'phone': '9988776655',
+            'address': '88 Station Road',
+            'city': 'Vadodara',
+        }, follow=True)
+        self.assertRedirects(res_post, reverse('customer_list'))
+        self.assertContains(res_post, 'has been updated successfully!')
+
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.name, 'Updated Client')
+        self.assertEqual(self.customer.city, 'Vadodara')
+
+    def test_other_distributor_cannot_edit_or_delete_customer(self):
+        self.client.force_login(self.other_dist)
+        res_edit = self.client.get(reverse('customer_edit', args=[self.customer.id]))
+        self.assertEqual(res_edit.status_code, 404)
+
+        res_del = self.client.post(reverse('customer_delete', args=[self.customer.id]))
+        self.assertEqual(res_del.status_code, 404)
+        self.assertTrue(Customer.objects.filter(pk=self.customer.id).exists())
+
+    def test_customer_delete_removes_record_and_shows_message(self):
+        self.client.force_login(self.dist_user)
+        res = self.client.post(reverse('customer_delete', args=[self.customer.id]), follow=True)
+        self.assertRedirects(res, reverse('customer_list'))
+        self.assertContains(res, 'has been deleted successfully.')
+        self.assertFalse(Customer.objects.filter(pk=self.customer.id).exists())
+
+
+class ProductAndInvoiceTests(TestCase):
+    """Tests for Product CRUD, search, pagination, validations, and Invoice/InvoiceItem FKs."""
+
+    def setUp(self):
+        self.client = Client()
+        self.dist_user = User.objects.create_user(
+            username='prod_dist@partner.com',
+            email='prod_dist@partner.com',
+            password='DistributorPassword123!'
+        )
+        self.dist_user.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.dist_user.profile.save()
+
+        self.customer = Customer.objects.create(
+            distributor=self.dist_user,
+            name='Billing Buyer',
+            email='buyer@store.com',
+            phone='9876543210',
+            address='55 Central Plaza'
+        )
+
+    def test_add_product_validations(self):
+        self.client.force_login(self.dist_user)
+        res_page = self.client.get(reverse('product_add'))
+        self.assertEqual(res_page.status_code, 200)
+        self.assertTemplateUsed(res_page, 'distributor/product_list.html')
+
+        # Price <= 0 rejected
+        res_price = self.client.post(reverse('product_add'), {
+            'name': 'LED Bulb',
+            'category': 'Electronics',
+            'price': '0',
+            'stock': '10',
+            'gst_rate': '18',
+        })
+        self.assertContains(res_price, 'Price must be greater than 0.')
+
+        # Negative stock rejected
+        res_stock = self.client.post(reverse('product_add'), {
+            'name': 'LED Bulb',
+            'category': 'Electronics',
+            'price': '120',
+            'stock': '-5',
+            'gst_rate': '18',
+        })
+        self.assertContains(res_stock, 'Stock cannot be negative.')
+
+        # Valid product creation
+        res_ok = self.client.post(reverse('product_add'), {
+            'name': 'LED Bulb 9W',
+            'category': 'Electronics',
+            'sku': 'led-09',
+            'price': '100.00',
+            'stock': '25',
+            'gst_rate': '18.00',
+            'unit': 'pcs',
+        }, follow=True)
+        self.assertRedirects(res_ok, reverse('product_add'))
+        self.assertContains(res_ok, 'has been added successfully!')
+
+        product = Product.objects.get(distributor=self.dist_user, sku='LED-09')
+        self.assertEqual(product.price_with_gst(), Decimal('118.00'))
+
+    def test_product_list_search_and_pagination(self):
+        for i in range(1, 12):
+            Product.objects.create(
+                distributor=self.dist_user,
+                name=f'Item {i:02d}',
+                category='Electronics' if i % 2 == 0 else 'Hardware',
+                price=Decimal('50.00') + i,
+                stock=10 + i,
+                gst_rate=Decimal('18.00'),
+            )
+
+        self.client.force_login(self.dist_user)
+        res_p1 = self.client.get(reverse('product_list'))
+        self.assertEqual(res_p1.status_code, 200)
+        self.assertTemplateUsed(res_p1, 'distributor/product_list.html')
+        self.assertEqual(len(res_p1.context['products']), 8)
+        self.assertTrue(res_p1.context['page_obj'].has_next())
+
+        res_p2 = self.client.get(reverse('product_list'), {'page': 2})
+        self.assertEqual(len(res_p2.context['products']), 3)
+
+        res_search = self.client.get(reverse('product_list'), {'q': 'Item 05'})
+        self.assertContains(res_search, 'Item 05')
+        self.assertNotContains(res_search, 'Item 01')
+
+    def test_product_edit_and_delete(self):
+        product = Product.objects.create(
+            distributor=self.dist_user,
+            name='Thermal Paper Roll',
+            category='Supplies',
+            price=Decimal('40.00'),
+            stock=50,
+            gst_rate=Decimal('12.00'),
+        )
+        self.client.force_login(self.dist_user)
+
+        res_get = self.client.get(reverse('product_edit', args=[product.id]))
+        self.assertEqual(res_get.status_code, 200)
+        self.assertTemplateUsed(res_get, 'distributor/product_list.html')
+        self.assertContains(res_get, 'Thermal Paper Roll')
+
+        res_post = self.client.post(reverse('product_edit', args=[product.id]), {
+            'name': 'Thermal Paper Roll 80mm',
+            'category': 'Supplies',
+            'price': '45.00',
+            'stock': '60',
+            'gst_rate': '12.00',
+            'unit': 'roll',
+        }, follow=True)
+        self.assertRedirects(res_post, reverse('product_list'))
+        self.assertContains(res_post, 'has been updated successfully!')
+
+        product.refresh_from_db()
+        self.assertEqual(product.name, 'Thermal Paper Roll 80mm')
+        self.assertEqual(product.stock, 60)
+
+        res_del = self.client.post(reverse('product_delete', args=[product.id]), follow=True)
+        self.assertRedirects(res_del, reverse('product_list'))
+        self.assertContains(res_del, 'has been deleted successfully.')
+        self.assertFalse(Product.objects.filter(pk=product.id).exists())
+
+    def test_invoice_and_invoice_item_relations_and_totals(self):
+        """Invoice and InvoiceItem link Customer and Product via FKs and compute totals accurately."""
+        product = Product.objects.create(
+            distributor=self.dist_user,
+            name='QR Scanner',
+            category='Hardware',
+            price=Decimal('1000.00'),
+            stock=10,
+            gst_rate=Decimal('18.00'),
+        )
+        invoice = Invoice.objects.create(
+            distributor=self.dist_user,
+            customer=self.customer,
+            invoice_number='INV-2026-0001',
+        )
+        item = InvoiceItem.objects.create(
+            invoice=invoice,
+            product=product,
+            quantity=2,
+        )
+        invoice.recalculate_totals()
+
+        self.assertEqual(item.product_name, 'QR Scanner')
+        self.assertEqual(item.gst_amount, Decimal('360.00'))
+        self.assertEqual(item.line_total, Decimal('2360.00'))
+        self.assertEqual(invoice.subtotal, Decimal('2000.00'))
+        self.assertEqual(invoice.total_gst, Decimal('360.00'))
+        self.assertEqual(invoice.grand_total, Decimal('2360.00'))
+        self.assertEqual(invoice.customer, self.customer)
+        self.assertIn(item, product.invoice_items.all())
+
+        # ProtectedError prevents deleting referenced customer/product via views
+        self.client.force_login(self.dist_user)
+        res_del_prod = self.client.post(reverse('product_delete', args=[product.id]), follow=True)
+        self.assertContains(res_del_prod, 'linked to existing invoices')
+        self.assertTrue(Product.objects.filter(pk=product.id).exists())
+
+        res_del_cust = self.client.post(reverse('customer_delete', args=[self.customer.id]), follow=True)
+        self.assertContains(res_del_cust, 'invoices are linked to this customer')
+        self.assertTrue(Customer.objects.filter(pk=self.customer.id).exists())
+
+    def test_distributor_dashboard_renders_rich_overview(self):
+        """Distributor dashboard displays sidebar nav, product overview, stock status, recent customers, and invoices."""
+        p_in = Product.objects.create(
+            distributor=self.dist_user,
+            name='Thermal Printer',
+            category='Hardware',
+            price=Decimal('2500.00'),
+            stock=15,
+            gst_rate=Decimal('18.00'),
+        )
+        Product.objects.create(
+            distributor=self.dist_user,
+            name='Barcode Label',
+            category='Supplies',
+            price=Decimal('150.00'),
+            stock=3,
+            gst_rate=Decimal('12.00'),
+        )
+        inv = Invoice.objects.create(
+            distributor=self.dist_user,
+            customer=self.customer,
+            invoice_number='INV-DASH-01',
+        )
+        InvoiceItem.objects.create(invoice=inv, product=p_in, quantity=1)
+        inv.recalculate_totals()
+
+        self.client.force_login(self.dist_user)
+        res = self.client.get(reverse('distributor_dashboard'))
+        self.assertEqual(res.status_code, 200)
+        self.assertTemplateUsed(res, 'distributor/dashboard.html')
+        self.assertTemplateUsed(res, 'distributor/base.html')
+        self.assertContains(res, 'Product Catalog Overview')
+        self.assertContains(res, 'Catalog &amp; Customer Status')
+        self.assertContains(res, 'Recent Customers')
+        self.assertContains(res, 'Thermal Printer')
+        self.assertContains(res, 'Billing Buyer')
+        self.assertContains(res, 'INV-DASH-01')
+        self.assertContains(res, '7-Day Billing &amp; Collection Trend')
+        self.assertContains(res, 'Recent Activity &amp; Alerts')
+        self.assertContains(res, 'Stock Alert: Barcode Label')
+        self.assertNotContains(res, 'Quick Actions')
+
+
+class AdminRegistrationTests(TestCase):
+    """Tests for front-end Admin registration form, validation, and DB creation."""
+
+    def setUp(self):
+        self.client = Client()
+
+    def test_admin_register_page_renders(self):
+        res = self.client.get(reverse('admin_register'))
+        self.assertEqual(res.status_code, 200)
+        self.assertTemplateUsed(res, 'admin/register.html')
+        self.assertContains(res, 'Admin Registration')
+        self.assertContains(res, 'Create Admin Account')
+
+    def test_admin_register_validation_and_creation(self):
+        # Mismatched passwords rejected
+        res_bad = self.client.post(reverse('admin_register'), {
+            'full_name': 'Super Admin',
+            'email': 'newadmin@enterprise.com',
+            'phone': '9876543210',
+            'password': 'AdminPassword123!',
+            'confirm_password': 'DifferentPassword123!',
+        })
+        self.assertEqual(res_bad.status_code, 200)
+        self.assertContains(res_bad, 'Passwords do not match.')
+
+        # Valid registration creates staff Admin user and redirects to admin login
+        res_ok = self.client.post(reverse('admin_register'), {
+            'full_name': 'Super Admin',
+            'email': 'newadmin@enterprise.com',
+            'phone': '+91 9876543210',
+            'password': 'AdminPassword123!',
+            'confirm_password': 'AdminPassword123!',
+        }, follow=True)
+        self.assertRedirects(res_ok, reverse('admin_login'))
+        self.assertContains(res_ok, 'created successfully')
+
+        user = User.objects.get(email='newadmin@enterprise.com')
+        self.assertTrue(user.is_staff)
+        self.assertEqual(user.profile.role, UserProfile.Role.ADMIN)
+        self.assertEqual(user.profile.phone, '+91 9876543210')
+
+
+class InvoiceBillingQRPDFTests(TestCase):
+    """
+    Tests for dynamic multi-product invoice creation, GST & discount calculation,
+    DB persistence, QR code generation, invoice list pagination, and PDF export.
+    """
+
+    def setUp(self):
+        self.client = Client()
+        self.dist_user = User.objects.create_user(
+            username='inv_dist@partner.com',
+            email='inv_dist@partner.com',
+            password='DistributorPassword123!',
+            first_name='Invoice Partner'
+        )
+        self.dist_user.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.dist_user.profile.company_name = 'Apex QR Billing Pvt Ltd'
+        self.dist_user.profile.phone = '+91 9876543210'
+        self.dist_user.profile.save()
+
+        self.customer = Customer.objects.create(
+            distributor=self.dist_user,
+            name='Neha Sharma',
+            email='neha@retail.com',
+            phone='9876501234',
+            address='22 SG Highway',
+            city='Ahmedabad'
+        )
+        self.prod1 = Product.objects.create(
+            distributor=self.dist_user,
+            name='QR POS Terminal',
+            category='Hardware',
+            sku='POS-100',
+            price=Decimal('1000.00'),
+            stock=10,
+            gst_rate=Decimal('18.00'),
+        )
+        self.prod2 = Product.objects.create(
+            distributor=self.dist_user,
+            name='Thermal Paper Pack',
+            category='Supplies',
+            sku='TPR-200',
+            price=Decimal('200.00'),
+            stock=20,
+            gst_rate=Decimal('12.00'),
+        )
+
+    def test_invoice_create_renders_dynamic_dropdowns_and_catalog_json(self):
+        self.client.force_login(self.dist_user)
+        res = self.client.get(reverse('invoice_create'))
+        self.assertEqual(res.status_code, 200)
+        self.assertTemplateUsed(res, 'distributor/invoice_list.html')
+        self.assertContains(res, 'Neha Sharma')
+        self.assertContains(res, 'QR POS Terminal')
+        self.assertContains(res, 'Thermal Paper Pack')
+        self.assertContains(res, 'invoice-products-data')
+
+    def test_create_multi_product_invoice_with_discount_gst_qr_and_toast(self):
+        self.client.force_login(self.dist_user)
+        res = self.client.post(reverse('invoice_create'), {
+            'customer': self.customer.id,
+            'status': Invoice.Status.PAID,
+            'notes': 'Paid via UPI QR',
+            'items-TOTAL_FORMS': '2',
+            'items-INITIAL_FORMS': '0',
+            'items-MIN_NUM_FORMS': '1',
+            'items-MAX_NUM_FORMS': '1000',
+            'items-0-product': self.prod1.id,
+            'items-0-quantity': '2',
+            'items-0-gst_rate': '18.00',
+            'items-0-discount_percent': '10.00',
+            'items-1-product': self.prod2.id,
+            'items-1-quantity': '3',
+            'items-1-gst_rate': '12.00',
+            'items-1-discount_percent': '0.00',
+        }, follow=True)
+
+        self.assertRedirects(res, reverse('invoice_list'))
+        self.assertContains(res, 'created successfully for Neha Sharma!')
+
+        invoice = Invoice.objects.get(distributor=self.dist_user, customer=self.customer)
+        self.assertEqual(invoice.items.count(), 2)
+        # Item 1: 2 * 1000 = 2000; 10% disc = 200; taxable = 1800; GST 18% = 324 -> 2124
+        # Item 2: 3 * 200 = 600; 0% disc = 0; taxable = 600; GST 12% = 72 -> 672
+        self.assertEqual(invoice.subtotal, Decimal('2600.00'))
+        self.assertEqual(invoice.total_discount, Decimal('200.00'))
+        self.assertEqual(invoice.total_gst, Decimal('396.00'))
+        self.assertEqual(invoice.grand_total, Decimal('2796.00'))
+        self.assertIn(invoice.invoice_number, invoice.qr_code_data)
+        self.assertIn('Neha Sharma', invoice.qr_code_data)
+
+        # Stock decremented accurately
+        self.prod1.refresh_from_db()
+        self.prod2.refresh_from_db()
+        self.assertEqual(self.prod1.stock, 8)
+        self.assertEqual(self.prod2.stock, 17)
+
+    def test_invoice_stock_validation_prevents_over_ordering(self):
+        self.client.force_login(self.dist_user)
+        res = self.client.post(reverse('invoice_create'), {
+            'customer': self.customer.id,
+            'status': Invoice.Status.UNPAID,
+            'items-TOTAL_FORMS': '1',
+            'items-INITIAL_FORMS': '0',
+            'items-MIN_NUM_FORMS': '1',
+            'items-MAX_NUM_FORMS': '1000',
+            'items-0-product': self.prod1.id,
+            'items-0-quantity': '99',
+            'items-0-gst_rate': '18.00',
+            'items-0-discount_percent': '0.00',
+        })
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'available in stock')
+        self.assertEqual(Invoice.objects.filter(distributor=self.dist_user).count(), 0)
+
+    def test_invoice_list_pagination_and_pdf_export_with_qr(self):
+        from apps.authentication.services import InvoiceQRService
+
+        for i in range(1, 11):
+            inv = Invoice.objects.create(
+                distributor=self.dist_user,
+                customer=self.customer,
+                invoice_number=f'INV-TEST-{i:03d}',
+                status=Invoice.Status.PAID if i % 2 == 0 else Invoice.Status.UNPAID,
+            )
+            InvoiceItem.objects.create(invoice=inv, product=self.prod1, quantity=1)
+            inv.recalculate_totals()
+            inv.qr_code_data = InvoiceQRService.build_invoice_qr_payload(inv)
+            inv.save(update_fields=['qr_code_data'])
+
+        self.client.force_login(self.dist_user)
+        res_p1 = self.client.get(reverse('invoice_list'))
+        self.assertEqual(res_p1.status_code, 200)
+        self.assertEqual(len(res_p1.context['invoices']), 8)
+        self.assertTrue(res_p1.context['page_obj'].has_next())
+        self.assertContains(res_p1, 'data:image/png;base64,')
+
+        res_p2 = self.client.get(reverse('invoice_list'), {'page': 2})
+        self.assertEqual(len(res_p2.context['invoices']), 2)
+
+        # PDF Export returns valid PDF bytes
+        first_inv = Invoice.objects.filter(distributor=self.dist_user).first()
+        res_pdf = self.client.get(reverse('invoice_pdf', args=[first_inv.id]))
+        self.assertEqual(res_pdf.status_code, 200)
+        self.assertEqual(res_pdf['Content-Type'], 'application/pdf')
+        self.assertTrue(res_pdf.content.startswith(b'%PDF-'))
+
+        # Invoice detail view shows Download Invoice as PDF button and QR image
+        res_detail = self.client.get(reverse('invoice_detail', args=[first_inv.id]))
+        self.assertEqual(res_detail.status_code, 200)
+        self.assertContains(res_detail, 'Download Invoice as PDF')
+        self.assertContains(res_detail, reverse('invoice_pdf', args=[first_inv.id]))
+        self.assertContains(res_detail, 'data:image/png;base64,')
+
+
+class AdminReportsAndAPITests(TestCase):
+    """Tests for Admin Dashboard Reports section, CSV export, and JSON registration APIs."""
+
+    def setUp(self):
+        self.client = Client()
+        self.admin_user = User.objects.create_user(
+            username='reports_admin@enterprise.com',
+            email='reports_admin@enterprise.com',
+            password='AdminPassword123!',
+            first_name='Admin Reports',
+            is_staff=True
+        )
+        self.admin_user.profile.role = UserProfile.Role.ADMIN
+        self.admin_user.profile.save()
+
+        self.dist_user = User.objects.create_user(
+            username='reports_dist@partner.com',
+            email='reports_dist@partner.com',
+            password='DistributorPassword123!',
+            first_name='Reports Distributor'
+        )
+        self.dist_user.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.dist_user.profile.save()
+
+        self.customer = Customer.objects.create(
+            distributor=self.dist_user,
+            name='Report Client',
+            email='repclient@shop.com',
+            phone='9876543210',
+            address='44 Business Park'
+        )
+        self.product = Product.objects.create(
+            distributor=self.dist_user,
+            name='Low Stock Scanner',
+            category='Hardware',
+            price=Decimal('500.00'),
+            stock=3,
+            gst_rate=Decimal('18.00')
+        )
+        self.invoice = Invoice.objects.create(
+            distributor=self.dist_user,
+            customer=self.customer,
+            invoice_number='INV-REP-001',
+            status=Invoice.Status.PAID
+        )
+        InvoiceItem.objects.create(invoice=self.invoice, product=self.product, quantity=2)
+        self.invoice.recalculate_totals()
+
+    def test_admin_dashboard_reports_section_and_csv_export(self):
+        self.client.force_login(self.admin_user)
+        res = self.client.get(reverse('admin_dashboard'))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Reports: Distributor Activity &amp; Revenue')
+        self.assertContains(res, 'Payment &amp; Stock Report')
+        self.assertContains(res, 'Billing &amp; Invoices Date-Range Report')
+        self.assertContains(res, 'INV-REP-001')
+        self.assertContains(res, 'Low Stock Scanner')
+
+        res_csv = self.client.get(reverse('admin_reports_csv'))
+        self.assertEqual(res_csv.status_code, 200)
+        self.assertEqual(res_csv['Content-Type'], 'text/csv')
+        self.assertIn('INV-REP-001', res_csv.content.decode('utf-8'))
+
+    def test_api_admin_register_success_and_validation(self):
+        import json
+        # Invalid payload returns 400 with field errors
+        res_bad = self.client.post(
+            reverse('api_admin_register'),
+            data=json.dumps({'full_name': '', 'email': 'bad', 'phone': '12', 'password': '123'}),
+            content_type='application/json'
+        )
+        self.assertEqual(res_bad.status_code, 400)
+        self.assertFalse(res_bad.json()['success'])
+
+        # Valid JSON creates Admin account and returns 201
+        res_ok = self.client.post(
+            reverse('api_admin_register'),
+            data=json.dumps({
+                'full_name': 'API Admin',
+                'email': 'apiadmin@enterprise.com',
+                'phone': '+91 9876543210',
+                'password': 'StrongAdminPassword2026!',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_ok.status_code, 201)
+        data = res_ok.json()
+        self.assertTrue(data['success'])
+        self.assertEqual(data['user']['role'], 'ADMIN')
+        created_user = User.objects.get(email='apiadmin@enterprise.com')
+        self.assertTrue(created_user.is_staff)
+
+    def test_api_distributor_customer_register_auth_and_creation(self):
+        import json
+        payload = {
+            'name': 'API Customer',
+            'email': 'apicust@store.com',
+            'phone': '+91 9988776655',
+            'address': '77 Tech Park Road',
+            'city': 'Pune',
+        }
+
+        # Unauthenticated returns 401
+        res_unauth = self.client.post(
+            reverse('api_distributor_customer_register'),
+            data=json.dumps(payload),
+            content_type='application/json'
+        )
+        self.assertEqual(res_unauth.status_code, 401)
+
+        # Admin user returns 403
+        self.client.force_login(self.admin_user)
+        res_admin = self.client.post(
+            reverse('api_distributor_customer_register'),
+            data=json.dumps(payload),
+            content_type='application/json'
+        )
+        self.assertEqual(res_admin.status_code, 403)
+
+        # Authenticated Distributor creates customer and returns 201
+        self.client.force_login(self.dist_user)
+        res_ok = self.client.post(
+            reverse('api_distributor_customer_register'),
+            data=json.dumps(payload),
+            content_type='application/json'
+        )
+        self.assertEqual(res_ok.status_code, 201)
+        data = res_ok.json()
+        self.assertTrue(data['success'])
+        self.assertEqual(data['customer']['email'], 'apicust@store.com')
+        self.assertTrue(Customer.objects.filter(distributor=self.dist_user, email='apicust@store.com').exists())
+
+
+class QRDecoderAndDateRangeReportTests(TestCase):
+    """
+    Tests for OpenCV QR code image decoding, invalid/empty QR handling,
+    date-range report form validation, invoice counts/amount collected, and xhtml2pdf export.
+    """
+
+    def setUp(self):
+        self.client = Client()
+        self.admin_user = User.objects.create_user(
+            username='qr_rep_admin@enterprise.com',
+            email='qr_rep_admin@enterprise.com',
+            password='AdminPassword123!',
+            is_staff=True
+        )
+        self.admin_user.profile.role = UserProfile.Role.ADMIN
+        self.admin_user.profile.save()
+
+        self.dist_user = User.objects.create_user(
+            username='qr_rep_dist@partner.com',
+            email='qr_rep_dist@partner.com',
+            password='DistributorPassword123!',
+            first_name='QR Distributor'
+        )
+        self.dist_user.profile.role = UserProfile.Role.DISTRIBUTOR
+        self.dist_user.profile.save()
+
+        self.customer = Customer.objects.create(
+            distributor=self.dist_user,
+            name='Meera Shah',
+            email='meera@client.com',
+            phone='9876543210',
+            address='15 CG Road'
+        )
+        self.product = Product.objects.create(
+            distributor=self.dist_user,
+            name='QR Printer Pro',
+            category='Hardware',
+            price=Decimal('1000.00'),
+            stock=10,
+            gst_rate=Decimal('18.00')
+        )
+        self.invoice = Invoice.objects.create(
+            distributor=self.dist_user,
+            customer=self.customer,
+            invoice_number='INV-QR-DEC-001',
+            status=Invoice.Status.PAID
+        )
+        InvoiceItem.objects.create(invoice=self.invoice, product=self.product, quantity=1)
+        self.invoice.recalculate_totals()
+
+        from apps.authentication.services import InvoiceQRService
+        self.invoice.qr_code_data = InvoiceQRService.build_invoice_qr_payload(self.invoice)
+        self.invoice.save(update_fields=['qr_code_data'])
+
+    def _make_qr_png_file(self, payload_text, filename='invoice_qr.png'):
+        import io
+        import qrcode
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        qr = qrcode.QRCode(box_size=8, border=4)
+        qr.add_data(payload_text)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color='#1F1F1F', back_color='#FFFFFF').convert('RGB')
+        buf = io.BytesIO()
+        img.save(buf, format='PNG')
+        return SimpleUploadedFile(filename, buf.getvalue(), content_type='image/png')
+
+    def test_qr_decoder_valid_invoice_qr_image(self):
+        self.client.force_login(self.dist_user)
+        qr_file = self._make_qr_png_file(self.invoice.qr_code_data)
+        res = self.client.post(reverse('qr_decoder'), {'qr_image': qr_file})
+        self.assertEqual(res.status_code, 200)
+        self.assertTemplateUsed(res, 'distributor/qr_scanner.html')
+        self.assertContains(res, 'QR code decoded successfully')
+        self.assertContains(res, 'INV-QR-DEC-001')
+        self.assertContains(res, 'Meera Shah')
+        self.assertContains(res, '1180.00')
+
+    def test_qr_decoder_handles_empty_invalid_and_non_invoice_uploads(self):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.client.force_login(self.dist_user)
+
+        # 1. Missing file
+        res_missing = self.client.post(reverse('qr_decoder'), {})
+        self.assertContains(res_missing, 'Please select a QR code image file to upload.')
+
+        # 2. Blank image with no QR code
+        blank_buf = io.BytesIO()
+        Image.new('RGB', (120, 120), color='white').save(blank_buf, format='PNG')
+        blank_file = SimpleUploadedFile('blank.png', blank_buf.getvalue(), content_type='image/png')
+        res_blank = self.client.post(reverse('qr_decoder'), {'qr_image': blank_file})
+        self.assertContains(res_blank, 'No readable QR code found')
+
+        # 3. Corrupted non-image bytes
+        bad_file = SimpleUploadedFile('bad.png', b'not-an-image', content_type='image/png')
+        res_bad = self.client.post(reverse('qr_decoder'), {'qr_image': bad_file})
+        self.assertContains(res_bad, 'Invalid image format')
+
+        # 4. QR code with non-invoice plain text
+        non_inv_qr = self._make_qr_png_file('HELLO-WORLD-PLAIN-TEXT')
+        res_plain = self.client.post(reverse('qr_decoder'), {'qr_image': non_inv_qr})
+        self.assertContains(res_plain, 'does not contain valid invoice JSON data')
+
+    def test_date_range_report_validation_and_totals(self):
+        from django.utils import timezone
+        today = timezone.localdate()
+
+        self.client.force_login(self.dist_user)
+
+        # Empty date rejected
+        res_empty = self.client.get(reverse('distributor_reports'), {
+            'start_date': '',
+            'end_date': today.strftime('%Y-%m-%d'),
+            'generate_report': '1',
+        })
+        self.assertContains(res_empty, 'Please select a start date.')
+
+        # Inverted date range rejected
+        res_inv = self.client.get(reverse('distributor_reports'), {
+            'start_date': (today + timezone.timedelta(days=2)).strftime('%Y-%m-%d'),
+            'end_date': today.strftime('%Y-%m-%d'),
+            'generate_report': '1',
+        })
+        self.assertContains(res_inv, 'End date must be on or after start date.')
+
+        # Valid date range shows exact count & amount collected
+        res_ok = self.client.get(reverse('distributor_reports'), {
+            'start_date': today.strftime('%Y-%m-%d'),
+            'end_date': today.strftime('%Y-%m-%d'),
+            'generate_report': '1',
+        })
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertEqual(res_ok.context['range_invoice_count'], 1)
+        self.assertEqual(res_ok.context['range_amount_collected'], Decimal('1180.00'))
+
+        # Distributor & Admin PDF export return valid PDF bytes
+        res_dist_pdf = self.client.get(reverse('distributor_reports_pdf'), {
+            'start_date': today.strftime('%Y-%m-%d'),
+            'end_date': today.strftime('%Y-%m-%d'),
+            'generate_report': '1',
+        })
+        self.assertEqual(res_dist_pdf.status_code, 200)
+        self.assertEqual(res_dist_pdf['Content-Type'], 'application/pdf')
+        self.assertTrue(res_dist_pdf.content.startswith(b'%PDF-'))
+
+        self.client.force_login(self.admin_user)
+        res_admin_pdf = self.client.get(reverse('admin_reports_pdf'), {
+            'start_date': today.strftime('%Y-%m-%d'),
+            'end_date': today.strftime('%Y-%m-%d'),
+            'generate_report': '1',
+        })
+        self.assertEqual(res_admin_pdf.status_code, 200)
+        self.assertEqual(res_admin_pdf['Content-Type'], 'application/pdf')
+        self.assertTrue(res_admin_pdf.content.startswith(b'%PDF-'))
