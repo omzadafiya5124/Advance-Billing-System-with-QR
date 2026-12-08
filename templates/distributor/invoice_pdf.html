@@ -209,10 +209,10 @@
           {% if item.product.sku %}<br><span style="font-size: 7.8pt; color: #6B7280;">SKU: {{ item.product.sku }}</span>{% endif %}
         </td>
         <td class="text-right">{{ item.quantity }} {{ item.product.unit }}</td>
-        <td class="text-right">Rs. {{ item.unit_price }}</td>
-        <td class="text-right">{{ item.discount_percent }}% (Rs. {{ item.discount_amount }})</td>
-        <td class="text-right">{{ item.gst_rate }}% (Rs. {{ item.gst_amount }})</td>
-        <td class="text-right"><strong>Rs. {{ item.line_total }}</strong></td>
+        <td class="text-right">Rs. {{ item.unit_price|floatformat:2 }}</td>
+        <td class="text-right">{{ item.discount_percent|floatformat:2 }}% (Rs. {{ item.discount_amount|floatformat:2 }})</td>
+        <td class="text-right">{{ item.gst_rate|floatformat:2 }}% (Rs. {{ item.gst_amount|floatformat:2 }})</td>
+        <td class="text-right"><strong>Rs. {{ item.line_total|floatformat:2 }}</strong></td>
       </tr>
       {% endfor %}
     </tbody>
@@ -228,7 +228,7 @@
           <div class="qr-caption">
             {{ invoice.invoice_number }}<br>
             {{ customer.name }} &bull; {{ items|length }} item{{ items|length|pluralize }}<br>
-            Total: Rs. {{ invoice.grand_total }}
+            Total: Rs. {{ invoice.grand_total|floatformat:2 }}
           </div>
         </div>
       </td>
@@ -236,19 +236,19 @@
         <table class="totals-table">
           <tr>
             <td>Subtotal (Gross)</td>
-            <td class="text-right">Rs. {{ invoice.subtotal }}</td>
+            <td class="text-right">Rs. {{ invoice.subtotal|floatformat:2 }}</td>
           </tr>
           <tr>
             <td>Total Discount</td>
-            <td class="text-right">- Rs. {{ invoice.total_discount }}</td>
+            <td class="text-right">- Rs. {{ invoice.total_discount|floatformat:2 }}</td>
           </tr>
           <tr>
             <td>Total GST</td>
-            <td class="text-right">+ Rs. {{ invoice.total_gst }}</td>
+            <td class="text-right">+ Rs. {{ invoice.total_gst|floatformat:2 }}</td>
           </tr>
           <tr class="grand-row">
             <td>Grand Total</td>
-            <td class="text-right">Rs. {{ invoice.grand_total }}</td>
+            <td class="text-right">Rs. {{ invoice.grand_total|floatformat:2 }}</td>
           </tr>
         </table>
 

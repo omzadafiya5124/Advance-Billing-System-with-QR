@@ -92,11 +92,11 @@
     </div>
     <div class="meta-box" style="background: #ECFDF5; border-color: #A7F3D0;">
       <div class="meta-box-label" style="color: #065F46;">Amount Collected (Paid)</div>
-      <div class="meta-box-value" style="color: #065F46;" id="report-amount-collected">&#8377;{{ range_amount_collected|default:"0.00" }}</div>
+      <div class="meta-box-value" style="color: #065F46;" id="report-amount-collected">&#8377;{{ range_amount_collected|default:0|floatformat:2 }}</div>
     </div>
     <div class="meta-box" style="background: var(--color-soft-orange); border-color: var(--accent-border);">
       <div class="meta-box-label" style="color: var(--accent-primary);">Total Billed Value</div>
-      <div class="meta-box-value" style="color: var(--accent-primary);">&#8377;{{ range_total_billed|default:"0.00" }}</div>
+      <div class="meta-box-value" style="color: var(--accent-primary);">&#8377;{{ range_total_billed|default:0|floatformat:2 }}</div>
     </div>
   </div>
 </div>
@@ -136,7 +136,7 @@
             <td><span class="accent-id">{{ inv.invoice_number }}</span></td>
             <td><strong>{{ inv.customer.name }}</strong></td>
             <td>{{ inv.product_summary }}</td>
-            <td><strong>&#8377;{{ inv.grand_total }}</strong></td>
+            <td><strong>&#8377;{{ inv.grand_total|floatformat:2 }}</strong></td>
             <td>
               <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
                 {{ inv.get_status_display }}

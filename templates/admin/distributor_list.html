@@ -1,0 +1,217 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Distributors Management - Admin Control Panel{% endblock %}
+
+{% block breadcrumb %}
+  <span class="crumb-muted">All Data Management</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">
+    {% if form_mode == 'add' %}Add Distributor{% elif form_mode == 'edit' %}Edit Distributor{% else %}Distributors ({{ total_count }}){% endif %}
+  </span>
+{% endblock %}
+
+{% block workspace_content %}
+<!-- Unified Add / Edit Distributor Form Panel -->
+<div id="admin-distributor-form-panel" class="dashboard-card {% if form_mode == 'list' %}is-collapsed{% endif %}" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <h1 class="dashboard-title">
+        {% if form_mode == 'edit' and editing_user %}Edit Distributor{% else %}Add New Distributor{% endif %}
+      </h1>
+      <p class="brand-subtitle">
+        {% if form_mode == 'edit' and editing_user %}
+          Updating distributor profile &amp; credentials for <strong>{{ editing_user.get_full_name|default:editing_user.username }}</strong>
+        {% else %}
+          Create a new distributor partner account with business &amp; GST details
+        {% endif %}
+      </p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="admin-distributor-form-panel">Close Form</button>
+      {% else %}
+        <a href="{% url 'admin_distributor_list' %}" class="btn-secondary">Back to Distributors</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form
+    method="post"
+    action="{% if form_mode == 'edit' and editing_user %}{% url 'admin_distributor_edit' editing_user.id %}{% else %}{% url 'admin_distributor_add' %}{% endif %}"
+    novalidate
+    autocomplete="off"
+  >
+    {% csrf_token %}
+
+    <div class="form-row-2">
+      <div class="form-group">
+        <label class="form-label form-label-required">Full Name</label>
+        {{ form.full_name }}
+        {% if form.full_name.errors %}<div class="field-error-msg visible"><span>{{ form.full_name.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label form-label-required">Email Address</label>
+        {{ form.email }}
+        {% if form.email.errors %}<div class="field-error-msg visible"><span>{{ form.email.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-row-3">
+      <div class="form-group">
+        <label class="form-label form-label-required">Phone Number (10 Digits)</label>
+        {{ form.phone }}
+        {% if form.phone.errors %}<div class="field-error-msg visible"><span>{{ form.phone.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Company / Business Name</label>
+        {{ form.company_name }}
+        {% if form.company_name.errors %}<div class="field-error-msg visible"><span>{{ form.company_name.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label">GST / Tax ID</label>
+        {{ form.gst_number }}
+        {% if form.gst_number.errors %}<div class="field-error-msg visible"><span>{{ form.gst_number.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-row-2">
+      <div class="form-group">
+        <label class="form-label {% if form_mode != 'edit' %}form-label-required{% endif %}">Password</label>
+        {{ form.password }}
+        {% if form.password.errors %}<div class="field-error-msg visible"><span>{{ form.password.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Business Address</label>
+        {{ form.address }}
+        {% if form.address.errors %}<div class="field-error-msg visible"><span>{{ form.address.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-group" style="display: flex; align-items: center; gap: 0.6rem; margin-top: 0.25rem;">
+      {{ form.is_active }}
+      <label for="{{ form.is_active.id_for_label }}" style="font-size: 0.9rem; font-weight: 600; cursor: pointer;">Active Account (can sign in to Distributor Portal)</label>
+    </div>
+
+    <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.25rem;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="admin-distributor-form-panel">Cancel</button>
+      {% else %}
+        <a href="{% url 'admin_distributor_list' %}" class="btn-secondary">Cancel</a>
+      {% endif %}
+      <button type="submit" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.8rem 1.65rem;">
+        {% if form_mode == 'edit' %}Save Changes{% else %}Create Distributor{% endif %}
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Distributors Directory Card -->
+<div class="dashboard-card">
+  <div class="dashboard-header">
+    <div>
+      <h2 class="dashboard-title">All Distributors Directory</h2>
+      <p class="brand-subtitle">{{ active_count }} active of {{ total_count }} registered distributor{{ total_count|pluralize }}</p>
+    </div>
+    {% if form_mode == 'list' %}
+      <button type="button" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.15rem;" data-toggle-panel="admin-distributor-form-panel">+ Add Distributor</button>
+    {% endif %}
+  </div>
+
+  <!-- Search & Status Filter -->
+  <form method="get" action="{% url 'admin_distributor_list' %}" style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+    <input type="text" name="q" value="{{ query }}" class="form-input no-icon" placeholder="Search by name, email, company, or phone..." style="flex: 2; min-width: 220px;">
+    <select name="status" class="form-input no-icon" style="flex: 1; min-width: 140px;">
+      <option value="">All Statuses</option>
+      <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active Only</option>
+      <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Inactive Only</option>
+    </select>
+    <button type="submit" class="btn-secondary">Search</button>
+    {% if query or status_filter %}
+      <a href="{% url 'admin_distributor_list' %}" class="btn-secondary">Clear</a>
+    {% endif %}
+  </form>
+
+  {% if distributors %}
+    <div class="table-responsive">
+      <table class="customer-table">
+        <thead>
+          <tr>
+            <th>Distributor</th>
+            <th>Contact</th>
+            <th>Customers / Products</th>
+            <th>Invoices</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in distributors %}
+          <tr>
+            <td>
+              <strong>{{ d.get_full_name|default:d.username }}</strong>
+              {% if d.profile.company_name %}<div style="font-size: 0.76rem; color: var(--text-secondary);">{{ d.profile.company_name }}</div>{% endif %}
+              {% if d.profile.gst_number %}<div style="font-size: 0.74rem; color: var(--text-muted);">GST: {{ d.profile.gst_number }}</div>{% endif %}
+            </td>
+            <td>
+              <div>{{ d.email }}</div>
+              <div style="font-size: 0.76rem; color: var(--text-secondary);">{{ d.profile.phone|default:"-" }}</div>
+            </td>
+            <td>{{ d.customers_count }} customers &bull; {{ d.products_count }} products</td>
+            <td>{{ d.invoices_count }} invoice{{ d.invoices_count|pluralize }}</td>
+            <td>
+              <span class="stock-badge {% if d.is_active %}stock-ok{% else %}stock-out{% endif %}">
+                {% if d.is_active %}Active{% else %}Inactive{% endif %}
+              </span>
+            </td>
+            <td>
+              <div class="table-actions">
+                <a href="{% url 'admin_distributor_edit' d.id %}" class="btn-action" id="edit-dist-{{ d.id }}">Edit</a>
+                <button
+                  type="button"
+                  class="btn-action btn-action-danger"
+                  data-confirm-delete
+                  data-delete-url="{% url 'admin_distributor_delete' d.id %}"
+                  data-item-name="{{ d.get_full_name|default:d.username }}"
+                  data-entity-type="distributor"
+                  id="del-dist-{{ d.id }}"
+                >Delete</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination-bar" aria-label="Distributor pagination">
+      <div class="pagination-info">Showing page <strong>{{ page_obj.number }}</strong> of <strong>{{ page_obj.paginator.num_pages }}</strong></div>
+      <div class="pagination-links">
+        {% if page_obj.has_previous %}
+          <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}">&laquo; Prev</a>
+        {% else %}
+          <span class="page-link disabled">&laquo; Prev</span>
+        {% endif %}
+        {% for num in page_obj.paginator.page_range %}
+          {% if page_obj.number == num %}
+            <span class="page-link active">{{ num }}</span>
+          {% else %}
+            <a class="page-link" href="?page={{ num }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}">{{ num }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+          <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}">Next &raquo;</a>
+        {% else %}
+          <span class="page-link disabled">Next &raquo;</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  {% else %}
+    <div style="text-align: center; padding: 2.25rem 1rem; border: 1px dashed var(--color-border-dark); border-radius: var(--radius-md); background: #FAFAFA;">
+      <p style="font-weight: 600; color: var(--text-primary);">No distributors matched your filter.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

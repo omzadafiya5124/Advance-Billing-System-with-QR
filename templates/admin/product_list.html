@@ -1,0 +1,242 @@
+{% extends "admin/base.html" %}
+
+{% block title %}All Products - Admin Control Panel{% endblock %}
+
+{% block breadcrumb %}
+  <span class="crumb-muted">All Data Management</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">
+    {% if form_mode == 'add' %}Add Product{% elif form_mode == 'edit' %}Edit Product{% else %}Products ({{ total_count }}){% endif %}
+  </span>
+{% endblock %}
+
+{% block workspace_content %}
+<!-- Unified Add / Edit Product Form Panel -->
+<div id="admin-product-form-panel" class="dashboard-card {% if form_mode == 'list' %}is-collapsed{% endif %}" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <h1 class="dashboard-title">
+        {% if form_mode == 'edit' and product %}Edit Product{% else %}Add New Product{% endif %}
+      </h1>
+      <p class="brand-subtitle">
+        {% if form_mode == 'edit' and product %}
+          Updating catalog item <strong>{{ product.name }}</strong>
+        {% else %}
+          Add a product to any distributor's catalog
+        {% endif %}
+      </p>
+    </div>
+    <div>
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="admin-product-form-panel">Close Form</button>
+      {% else %}
+        <a href="{% url 'admin_product_list' %}" class="btn-secondary">Back to Products</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form
+    method="post"
+    action="{% if form_mode == 'edit' and product %}{% url 'admin_product_edit' product.id %}{% else %}{% url 'admin_product_add' %}{% endif %}"
+    novalidate
+    autocomplete="off"
+  >
+    {% csrf_token %}
+
+    <div class="form-row-3">
+      <div class="form-group">
+        <label for="{{ form.distributor.id_for_label }}" class="form-label form-label-required">Owning Distributor</label>
+        {{ form.distributor }}
+        {% if form.distributor.errors %}<div class="field-error-msg visible"><span>{{ form.distributor.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.name.id_for_label }}" class="form-label form-label-required">Product Name</label>
+        {{ form.name }}
+        {% if form.name.errors %}<div class="field-error-msg visible"><span>{{ form.name.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.category.id_for_label }}" class="form-label form-label-required">Category</label>
+        {{ form.category }}
+        {% if form.category.errors %}<div class="field-error-msg visible"><span>{{ form.category.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-row-3">
+      <div class="form-group">
+        <label for="{{ form.price.id_for_label }}" class="form-label form-label-required">Unit Price (&#8377;)</label>
+        {{ form.price }}
+        {% if form.price.errors %}<div class="field-error-msg visible"><span>{{ form.price.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.stock.id_for_label }}" class="form-label form-label-required">Stock Quantity</label>
+        {{ form.stock }}
+        {% if form.stock.errors %}<div class="field-error-msg visible"><span>{{ form.stock.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.gst_rate.id_for_label }}" class="form-label form-label-required">GST Rate (%)</label>
+        {{ form.gst_rate }}
+        {% if form.gst_rate.errors %}<div class="field-error-msg visible"><span>{{ form.gst_rate.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-row-3">
+      <div class="form-group">
+        <label for="{{ form.sku.id_for_label }}" class="form-label">SKU Code</label>
+        {{ form.sku }}
+        {% if form.sku.errors %}<div class="field-error-msg visible"><span>{{ form.sku.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.unit.id_for_label }}" class="form-label">Unit</label>
+        {{ form.unit }}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.hsn_code.id_for_label }}" class="form-label">HSN / SAC Code</label>
+        {{ form.hsn_code }}
+        {% if form.hsn_code.errors %}<div class="field-error-msg visible"><span>{{ form.hsn_code.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="{{ form.description.id_for_label }}" class="form-label">Description</label>
+      {{ form.description }}
+    </div>
+
+    <div class="form-group" style="display: flex; align-items: center; gap: 0.6rem;">
+      {{ form.is_active }}
+      <label for="{{ form.is_active.id_for_label }}" style="font-size: 0.9rem; font-weight: 600; cursor: pointer;">Active Product (available for billing)</label>
+    </div>
+
+    <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.25rem;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="admin-product-form-panel">Cancel</button>
+      {% else %}
+        <a href="{% url 'admin_product_list' %}" class="btn-secondary">Cancel</a>
+      {% endif %}
+      <button type="submit" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.8rem 1.65rem;">
+        {% if form_mode == 'edit' %}Save Changes{% else %}Save Product{% endif %}
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Products Directory Card -->
+<div class="dashboard-card">
+  <div class="dashboard-header">
+    <div>
+      <h2 class="dashboard-title">All Products Catalog</h2>
+      <p class="brand-subtitle">{{ total_count }} total product{{ total_count|pluralize }} &bull; {{ low_stock_count }} low/out of stock</p>
+    </div>
+    {% if form_mode == 'list' %}
+      <button type="button" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.15rem;" data-toggle-panel="admin-product-form-panel">+ Add Product</button>
+    {% endif %}
+  </div>
+
+  <!-- Search & Filters -->
+  <form method="get" action="{% url 'admin_product_list' %}" style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+    <input type="text" name="q" value="{{ query }}" class="form-input no-icon" placeholder="Search by product name, SKU, category, HSN, or distributor..." style="flex: 2; min-width: 220px;">
+    <select name="distributor" class="form-input no-icon" style="flex: 1; min-width: 160px;">
+      <option value="">All Distributors</option>
+      {% for dist in distributors_list %}
+        <option value="{{ dist.id }}" {% if dist_filter == dist.id|stringformat:"s" %}selected{% endif %}>{{ dist.get_full_name|default:dist.username }}</option>
+      {% endfor %}
+    </select>
+    <select name="stock" class="form-input no-icon" style="flex: 1; min-width: 140px;">
+      <option value="">All Stock Levels</option>
+      <option value="in" {% if stock_filter == 'in' %}selected{% endif %}>In Stock (&gt; 5)</option>
+      <option value="low" {% if stock_filter == 'low' %}selected{% endif %}>Low Stock (1-5)</option>
+      <option value="out" {% if stock_filter == 'out' %}selected{% endif %}>Out of Stock (0)</option>
+    </select>
+    <button type="submit" class="btn-secondary">Filter</button>
+    {% if query or dist_filter or stock_filter %}
+      <a href="{% url 'admin_product_list' %}" class="btn-secondary">Clear</a>
+    {% endif %}
+  </form>
+
+  {% if products %}
+    <div class="table-responsive">
+      <table class="customer-table">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Distributor</th>
+            <th>Category</th>
+            <th>Price / GST</th>
+            <th>Stock</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in products %}
+          <tr>
+            <td>
+              <strong>{{ p.name }}</strong>
+              {% if p.sku %}<div style="font-size: 0.74rem; color: var(--text-secondary);">SKU: {{ p.sku }}</div>{% endif %}
+            </td>
+            <td>
+              {% if p.distributor %}
+                <span class="category-pill">{{ p.distributor.get_full_name|default:p.distributor.username }}</span>
+              {% else %}
+                <span style="color: var(--text-muted);">Unassigned</span>
+              {% endif %}
+            </td>
+            <td>{{ p.category }}</td>
+            <td>
+              <strong>&#8377;{{ p.price|floatformat:2 }}</strong>
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">GST: {{ p.gst_rate|floatformat:2 }}% (&rarr; &#8377;{{ p.price_with_gst|floatformat:2 }})</div>
+            </td>
+            <td>
+              <span class="stock-badge {% if p.stock == 0 %}stock-out{% elif p.stock <= 5 %}stock-low{% else %}stock-ok{% endif %}">
+                {{ p.stock }} {{ p.unit }}
+              </span>
+            </td>
+            <td>
+              <div class="table-actions">
+                <a href="{% url 'admin_product_edit' p.id %}" class="btn-action" id="edit-prod-{{ p.id }}">Edit</a>
+                <button
+                  type="button"
+                  class="btn-action btn-action-danger"
+                  data-confirm-delete
+                  data-delete-url="{% url 'admin_product_delete' p.id %}"
+                  data-item-name="{{ p.name }}"
+                  data-entity-type="product"
+                  id="del-prod-{{ p.id }}"
+                >Delete</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination-bar" aria-label="Product pagination">
+      <div class="pagination-info">Showing page <strong>{{ page_obj.number }}</strong> of <strong>{{ page_obj.paginator.num_pages }}</strong></div>
+      <div class="pagination-links">
+        {% if page_obj.has_previous %}
+          <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}{% if stock_filter %}&stock={{ stock_filter|urlencode }}{% endif %}">&laquo; Prev</a>
+        {% else %}
+          <span class="page-link disabled">&laquo; Prev</span>
+        {% endif %}
+        {% for num in page_obj.paginator.page_range %}
+          {% if page_obj.number == num %}
+            <span class="page-link active">{{ num }}</span>
+          {% else %}
+            <a class="page-link" href="?page={{ num }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}{% if stock_filter %}&stock={{ stock_filter|urlencode }}{% endif %}">{{ num }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+          <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}{% if stock_filter %}&stock={{ stock_filter|urlencode }}{% endif %}">Next &raquo;</a>
+        {% else %}
+          <span class="page-link disabled">Next &raquo;</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  {% else %}
+    <div style="text-align: center; padding: 2.25rem 1rem; border: 1px dashed var(--color-border-dark); border-radius: var(--radius-md); background: #FAFAFA;">
+      <p style="font-weight: 600; color: var(--text-primary);">No products matched your filter.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

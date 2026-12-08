@@ -2234,3 +2234,229 @@ body.app-shell-body {
     height: 88px;
   }
 }
+
+/* Admin Multi-Series Distributor & Category Analytics Charts */
+.admin-chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.admin-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+}
+
+.admin-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.swatch-revenue { background: var(--accent-primary); }
+.swatch-catalog { background: #1F2937; }
+.swatch-category { background: #2563EB; }
+
+.admin-dist-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+  padding-top: 0.35rem;
+}
+
+.admin-dist-chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.32rem;
+  min-width: 0;
+}
+
+.admin-dual-track-pair {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.32rem;
+  height: 118px;
+}
+
+.admin-dual-track {
+  width: 18px;
+  height: 100%;
+  border-radius: 6px;
+  background: #F3F4F6;
+  border: 1px solid var(--color-border-gray);
+  display: flex;
+  align-items: flex-end;
+  padding: 2px;
+  overflow: hidden;
+}
+
+.admin-dual-track.track-rev {
+  background: var(--color-soft-orange);
+  border-color: var(--accent-border);
+}
+
+.dash-chart-bar.bar-catalog.has-value {
+  background: #1F2937;
+}
+
+.admin-dist-chart-name {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.admin-dist-chart-meta {
+  font-size: 0.69rem;
+  color: var(--text-secondary);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.admin-cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.admin-cat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.admin-cat-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.82rem;
+}
+
+.admin-cat-row-meta {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.admin-cat-track {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: #F3F4F6;
+  overflow: hidden;
+}
+
+.admin-cat-track .status-bar-seg {
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, #C65D00 0%, #EA7A1C 100%);
+}
+
+/* Distributor Dashboard Category Sales Pie / Donut Chart */
+.pie-chart-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: center;
+}
+
+.pie-donut-wrap {
+  position: relative;
+  width: 220px;
+  height: 220px;
+  margin: 0 auto;
+}
+
+.pie-donut-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pie-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+  padding: 0 28px;
+}
+
+.pie-center-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.pie-center-value {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-top: 0.15rem;
+}
+
+.pie-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.pie-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: #FAFAFA;
+  border: 1px solid var(--color-border-gray);
+}
+
+.pie-legend-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.pie-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.pie-legend-meta {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.pie-legend-right {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .pie-chart-layout {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,245 @@
+{% extends "admin/base.html" %}
+
+{% block title %}All Customers - Admin Control Panel{% endblock %}
+
+{% block breadcrumb %}
+  <span class="crumb-muted">All Data Management</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">
+    {% if form_mode == 'add' %}Add Customer{% elif form_mode == 'edit' %}Edit Customer{% else %}Customers ({{ total_count }}){% endif %}
+  </span>
+{% endblock %}
+
+{% block workspace_content %}
+<!-- Unified Add / Edit Customer Form Panel -->
+<div id="admin-customer-form-panel" class="dashboard-card {% if form_mode == 'list' %}is-collapsed{% endif %}" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <h1 class="dashboard-title">
+        {% if form_mode == 'edit' and customer %}Edit Customer{% else %}Add New Customer{% endif %}
+      </h1>
+      <p class="brand-subtitle">
+        {% if form_mode == 'edit' and customer %}
+          Updating customer <strong>{{ customer.name }}</strong>
+        {% else %}
+          Create a customer record assigned to any distributor
+        {% endif %}
+      </p>
+    </div>
+    <div>
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="admin-customer-form-panel">Close Form</button>
+      {% else %}
+        <a href="{% url 'admin_customer_list' %}" class="btn-secondary">Back to Customers</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form
+    method="post"
+    action="{% if form_mode == 'edit' and customer %}{% url 'admin_customer_edit' customer.id %}{% else %}{% url 'admin_customer_add' %}{% endif %}"
+    novalidate
+    autocomplete="off"
+  >
+    {% csrf_token %}
+
+    <div class="form-row-3">
+      <div class="form-group">
+        <label for="{{ form.distributor.id_for_label }}" class="form-label form-label-required">Assigned Distributor</label>
+        {{ form.distributor }}
+        {% if form.distributor.errors %}<div class="field-error-msg visible"><span>{{ form.distributor.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.name.id_for_label }}" class="form-label form-label-required">Customer Name</label>
+        {{ form.name }}
+        {% if form.name.errors %}<div class="field-error-msg visible"><span>{{ form.name.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.email.id_for_label }}" class="form-label form-label-required">Email Address</label>
+        {{ form.email }}
+        {% if form.email.errors %}<div class="field-error-msg visible"><span>{{ form.email.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-row-3">
+      <div class="form-group">
+        <label for="{{ form.phone.id_for_label }}" class="form-label form-label-required">Phone Number</label>
+        {{ form.phone }}
+        {% if form.phone.errors %}<div class="field-error-msg visible"><span>{{ form.phone.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.company_name.id_for_label }}" class="form-label">Company / Shop Name</label>
+        {{ form.company_name }}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.gst_number.id_for_label }}" class="form-label">GST / Tax ID</label>
+        {{ form.gst_number }}
+        {% if form.gst_number.errors %}<div class="field-error-msg visible"><span>{{ form.gst_number.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-row-3">
+      <div class="form-group">
+        <label for="{{ form.city.id_for_label }}" class="form-label">City</label>
+        {{ form.city }}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.state.id_for_label }}" class="form-label">State</label>
+        {{ form.state }}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.postal_code.id_for_label }}" class="form-label">Postal / ZIP Code</label>
+        {{ form.postal_code }}
+        {% if form.postal_code.errors %}<div class="field-error-msg visible"><span>{{ form.postal_code.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-row-2">
+      <div class="form-group">
+        <label for="{{ form.address.id_for_label }}" class="form-label form-label-required">Billing Address</label>
+        {{ form.address }}
+        {% if form.address.errors %}<div class="field-error-msg visible"><span>{{ form.address.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label for="{{ form.notes.id_for_label }}" class="form-label">Notes</label>
+        {{ form.notes }}
+      </div>
+    </div>
+
+    <div class="form-group" style="display: flex; align-items: center; gap: 0.6rem;">
+      {{ form.is_active }}
+      <label for="{{ form.is_active.id_for_label }}" style="font-size: 0.9rem; font-weight: 600; cursor: pointer;">Active Customer</label>
+    </div>
+
+    <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.25rem;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="admin-customer-form-panel">Cancel</button>
+      {% else %}
+        <a href="{% url 'admin_customer_list' %}" class="btn-secondary">Cancel</a>
+      {% endif %}
+      <button type="submit" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.8rem 1.65rem;">
+        {% if form_mode == 'edit' %}Save Changes{% else %}Save Customer{% endif %}
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Customers Directory Card -->
+<div class="dashboard-card">
+  <div class="dashboard-header">
+    <div>
+      <h2 class="dashboard-title">All Customers Directory</h2>
+      <p class="brand-subtitle">Cross-distributor customer directory ({{ total_count }} total)</p>
+    </div>
+    {% if form_mode == 'list' %}
+      <button type="button" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.15rem;" data-toggle-panel="admin-customer-form-panel">+ Add Customer</button>
+    {% endif %}
+  </div>
+
+  <!-- Search & Distributor Filter -->
+  <form method="get" action="{% url 'admin_customer_list' %}" style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+    <input type="text" name="q" value="{{ query }}" class="form-input no-icon" placeholder="Search by customer name, email, phone, city, or distributor..." style="flex: 2; min-width: 220px;">
+    <select name="distributor" class="form-input no-icon" style="flex: 1; min-width: 180px;">
+      <option value="">All Distributors</option>
+      {% for dist in distributors_list %}
+        <option value="{{ dist.id }}" {% if dist_filter == dist.id|stringformat:"s" %}selected{% endif %}>{{ dist.get_full_name|default:dist.username }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn-secondary">Filter</button>
+    {% if query or dist_filter %}
+      <a href="{% url 'admin_customer_list' %}" class="btn-secondary">Clear</a>
+    {% endif %}
+  </form>
+
+  {% if customers %}
+    <div class="table-responsive">
+      <table class="customer-table">
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th>Distributor</th>
+            <th>Contact</th>
+            <th>Invoices / Billed</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in customers %}
+          <tr>
+            <td>
+              <strong>{{ c.name }}</strong>
+              {% if c.company_name %}<div style="font-size: 0.75rem; color: var(--text-secondary);">{{ c.company_name }}</div>{% endif %}
+              <div style="font-size: 0.74rem; color: var(--text-muted);">{{ c.full_address }}</div>
+            </td>
+            <td>
+              {% if c.distributor %}
+                <span class="category-pill">{{ c.distributor.get_full_name|default:c.distributor.username }}</span>
+              {% else %}
+                <span style="color: var(--text-muted);">Unassigned</span>
+              {% endif %}
+            </td>
+            <td>
+              <div>{{ c.email }}</div>
+              <div style="font-size: 0.76rem; color: var(--text-secondary);">{{ c.phone }}</div>
+            </td>
+            <td>
+              <div>{{ c.invoice_count }} invoice{{ c.invoice_count|pluralize }}</div>
+              <strong style="color: var(--accent-primary);">&#8377;{{ c.total_billed|default:0|floatformat:2 }}</strong>
+            </td>
+            <td>
+              <span class="stock-badge {% if c.is_active %}stock-ok{% else %}stock-out{% endif %}">
+                {% if c.is_active %}Active{% else %}Inactive{% endif %}
+              </span>
+            </td>
+            <td>
+              <div class="table-actions">
+                <a href="{% url 'admin_customer_edit' c.id %}" class="btn-action" id="edit-cust-{{ c.id }}">Edit</a>
+                <button
+                  type="button"
+                  class="btn-action btn-action-danger"
+                  data-confirm-delete
+                  data-delete-url="{% url 'admin_customer_delete' c.id %}"
+                  data-item-name="{{ c.name }}"
+                  data-entity-type="customer"
+                  id="del-cust-{{ c.id }}"
+                >Delete</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination-bar" aria-label="Customer pagination">
+      <div class="pagination-info">Showing page <strong>{{ page_obj.number }}</strong> of <strong>{{ page_obj.paginator.num_pages }}</strong></div>
+      <div class="pagination-links">
+        {% if page_obj.has_previous %}
+          <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}">&laquo; Prev</a>
+        {% else %}
+          <span class="page-link disabled">&laquo; Prev</span>
+        {% endif %}
+        {% for num in page_obj.paginator.page_range %}
+          {% if page_obj.number == num %}
+            <span class="page-link active">{{ num }}</span>
+          {% else %}
+            <a class="page-link" href="?page={{ num }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}">{{ num }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+          <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}">Next &raquo;</a>
+        {% else %}
+          <span class="page-link disabled">Next &raquo;</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  {% else %}
+    <div style="text-align: center; padding: 2.25rem 1rem; border: 1px dashed var(--color-border-dark); border-radius: var(--radius-md); background: #FAFAFA;">
+      <p style="font-weight: 600; color: var(--text-primary);">No customers matched your filter.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

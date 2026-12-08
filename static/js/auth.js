@@ -277,7 +277,7 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     }
 
-    // 1. Full Name Validation
+    // 1. Full Name Validation (alphabetic characters & spaces only; no numbers)
     function validateFullName() {
       const val = fullNameInput.value.trim();
       if (!val) {
@@ -288,8 +288,8 @@ document.addEventListener('DOMContentLoaded', function () {
         setFieldError(fullNameInput, 'error-reg-full-name', 'Full name must be at least 2 characters.');
         return false;
       }
-      if (!/[a-zA-Z]/.test(val)) {
-        setFieldError(fullNameInput, 'error-reg-full-name', 'Full name must contain letters.');
+      if (!/^[A-Za-z\s]+$/.test(val)) {
+        setFieldError(fullNameInput, 'error-reg-full-name', 'Full name must contain only alphabetic characters (numbers and special characters are not allowed).');
         return false;
       }
       clearFieldError(fullNameInput, 'error-reg-full-name');
@@ -312,17 +312,15 @@ document.addEventListener('DOMContentLoaded', function () {
       return true;
     }
 
-    // 3. Phone Validation
+    // 3. Phone Validation (strictly 10 numeric digits, no characters)
     function validatePhone() {
       const val = phoneInput.value.trim();
-      // Accepts phone formats with digits, optional +, dashes, spaces (7-15 digits)
-      const digitsOnly = val.replace(/[\s\-\(\)\+]/g, '');
       if (!val) {
         setFieldError(phoneInput, 'error-reg-phone', 'Phone number is required.');
         return false;
       }
-      if (!/^\d{7,15}$/.test(digitsOnly)) {
-        setFieldError(phoneInput, 'error-reg-phone', 'Please enter a valid phone number (7 to 15 digits).');
+      if (!/^\d{10}$/.test(val)) {
+        setFieldError(phoneInput, 'error-reg-phone', 'Please enter a valid phone number (exactly 10 numeric digits, no letters or symbols).');
         return false;
       }
       clearFieldError(phoneInput, 'error-reg-phone');
@@ -405,10 +403,16 @@ document.addEventListener('DOMContentLoaded', function () {
       return true;
     }
 
-    // Event Listeners for Live Feedback
+    // Event Listeners for Live Feedback & Input Filtering
     fullNameInput.addEventListener('blur', validateFullName);
     fullNameInput.addEventListener('input', function () {
-      if (fullNameInput.classList.contains('is-invalid')) validateFullName();
+      const sanitized = fullNameInput.value.replace(/[^A-Za-z\s]/g, '');
+      if (fullNameInput.value !== sanitized) {
+        fullNameInput.value = sanitized;
+        setFieldError(fullNameInput, 'error-reg-full-name', 'Full name must contain only alphabetic characters (numbers and special characters are not allowed).');
+      } else if (fullNameInput.classList.contains('is-invalid')) {
+        validateFullName();
+      }
     });
 
     emailInput.addEventListener('blur', validateEmail);
@@ -418,7 +422,13 @@ document.addEventListener('DOMContentLoaded', function () {
 
     phoneInput.addEventListener('blur', validatePhone);
     phoneInput.addEventListener('input', function () {
-      if (phoneInput.classList.contains('is-invalid')) validatePhone();
+      const sanitized = phoneInput.value.replace(/\D/g, '').slice(0, 10);
+      if (phoneInput.value !== sanitized) {
+        phoneInput.value = sanitized;
+        setFieldError(phoneInput, 'error-reg-phone', 'Please enter a valid phone number (exactly 10 numeric digits, no letters or symbols).');
+      } else if (phoneInput.classList.contains('is-invalid')) {
+        validatePhone();
+      }
     });
 
     passwordInput.addEventListener('input', function () {

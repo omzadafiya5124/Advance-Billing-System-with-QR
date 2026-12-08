@@ -112,11 +112,11 @@
       </td>
       <td>
         <div class="summary-label">Amount Collected (Paid)</div>
-        <div class="summary-value">Rs. {{ amount_collected }}</div>
+        <div class="summary-value">Rs. {{ amount_collected|floatformat:2 }}</div>
       </td>
       <td>
         <div class="summary-label">Total Billed Value</div>
-        <div class="summary-value">Rs. {{ total_billed }}</div>
+        <div class="summary-value">Rs. {{ total_billed|floatformat:2 }}</div>
       </td>
     </tr>
   </table>
@@ -139,7 +139,7 @@
         <td>{{ inv.customer.name }}</td>
         <td>{{ inv.product_summary }}</td>
         <td>{{ inv.get_status_display }}</td>
-        <td class="text-right">Rs. {{ inv.grand_total }}</td>
+        <td class="text-right">Rs. {{ inv.grand_total|floatformat:2 }}</td>
         <td>{{ inv.issued_at|date:"d M Y" }}</td>
       </tr>
       {% empty %}

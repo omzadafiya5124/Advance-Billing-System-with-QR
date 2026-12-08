@@ -331,9 +331,9 @@
               {% endif %}
             </td>
             <td><span class="category-pill">{{ p.category }}</span></td>
-            <td>&#8377;{{ p.price }}</td>
-            <td>{{ p.gst_rate }}%</td>
-            <td><strong>&#8377;{{ p.price_with_gst }}</strong></td>
+            <td>&#8377;{{ p.price|floatformat:2 }}</td>
+            <td>{{ p.gst_rate|floatformat:2 }}%</td>
+            <td><strong>&#8377;{{ p.price_with_gst|floatformat:2 }}</strong></td>
             <td>
               {% if p.stock == 0 %}
                 <span class="stock-badge stock-out">Out of Stock (0)</span>

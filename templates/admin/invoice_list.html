@@ -1,0 +1,229 @@
+{% extends "admin/base.html" %}
+
+{% block title %}All Invoices &amp; QR - Admin Control Panel{% endblock %}
+
+{% block breadcrumb %}
+  <span class="crumb-muted">All Data Management</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">
+    {% if form_mode == 'detail' and selected_invoice %}Invoice {{ selected_invoice.invoice_number }}{% else %}Invoices ({{ total_count }}){% endif %}
+  </span>
+{% endblock %}
+
+{% block workspace_content %}
+{% if form_mode == 'detail' and selected_invoice %}
+<!-- Admin Invoice Inspection & Edit Status Card -->
+<div class="dashboard-card" id="admin-invoice-detail-panel" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <div class="brand-badge" style="margin-bottom: 0.45rem;">Admin Invoice Control</div>
+      <h1 class="dashboard-title">Invoice {{ selected_invoice.invoice_number }}</h1>
+      <p class="brand-subtitle">
+        Issued on {{ selected_invoice.issued_at|date:"d M Y, h:i A" }} &bull;
+        Distributor: <strong>{{ selected_invoice.distributor.get_full_name|default:selected_invoice.distributor.username }}</strong>
+      </p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+      <a href="{% url 'admin_invoice_list' %}" class="btn-secondary">Back to Invoices</a>
+      <a href="{% url 'admin_invoice_pdf' selected_invoice.id %}?download=1" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.2rem; text-decoration: none;">Download PDF</a>
+      <form method="post" action="{% url 'admin_invoice_email' selected_invoice.id %}" style="margin: 0;">
+        {% csrf_token %}
+        <button type="submit" class="btn-secondary" {% if not selected_invoice.customer.email %}disabled{% endif %}>Email PDF to Customer</button>
+      </form>
+      <button
+        type="button"
+        class="btn-action btn-action-danger"
+        style="padding: 0.65rem 1rem;"
+        data-confirm-delete
+        data-delete-url="{% url 'admin_invoice_delete' selected_invoice.id %}"
+        data-item-name="{{ selected_invoice.invoice_number }}"
+        data-entity-type="invoice"
+      >Delete Invoice</button>
+    </div>
+  </div>
+
+  <div class="dash-top-grid" style="margin-bottom: 1rem;">
+    <div>
+      <div class="meta-box" style="margin-bottom: 1rem;">
+        <div class="meta-box-label">Customer Details</div>
+        <div class="meta-box-value" style="font-size: 1rem;">{{ selected_invoice.customer.name }}</div>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">
+          {{ selected_invoice.customer.email }} &bull; {{ selected_invoice.customer.phone }}<br>
+          {{ selected_invoice.customer.full_address }}
+        </p>
+      </div>
+
+      <div class="table-responsive">
+        <table class="customer-table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Qty</th>
+              <th>Unit Price</th>
+              <th>Discount</th>
+              <th>GST</th>
+              <th>Line Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for it in selected_items %}
+            <tr>
+              <td><strong>{{ it.product_name|default:it.product.name }}</strong></td>
+              <td>{{ it.quantity }} {{ it.product.unit }}</td>
+              <td>&#8377;{{ it.unit_price|floatformat:2 }}</td>
+              <td>{{ it.discount_percent|floatformat:2 }}% (-&#8377;{{ it.discount_amount|floatformat:2 }})</td>
+              <td>{{ it.gst_rate|floatformat:2 }}% (+&#8377;{{ it.gst_amount|floatformat:2 }})</td>
+              <td><strong>&#8377;{{ it.line_total|floatformat:2 }}</strong></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div>
+      <div class="meta-box" style="text-align: center; margin-bottom: 1rem; background: var(--color-soft-orange); border-color: var(--accent-border);">
+        <div class="meta-box-label" style="color: var(--accent-primary);">Embedded Invoice QR</div>
+        <img src="{{ selected_invoice.qr_data_uri }}" alt="Invoice QR Code" width="150" height="150" style="display: inline-block; border-radius: 8px; margin: 0.4rem 0;">
+        <div style="font-size: 0.78rem; color: var(--text-secondary);">Grand Total: <strong>&#8377;{{ selected_invoice.grand_total|floatformat:2 }}</strong></div>
+      </div>
+
+      <!-- Admin Edit Invoice Status & Notes -->
+      <div class="meta-box">
+        <div class="meta-box-label" style="margin-bottom: 0.65rem;">Update Invoice Status &amp; Notes</div>
+        <form method="post" action="{% url 'admin_invoice_edit' selected_invoice.id %}">
+          {% csrf_token %}
+          <div class="form-group">
+            <label for="admin_inv_status" class="form-label">Payment Status</label>
+            {{ edit_form.status }}
+          </div>
+          <div class="form-group">
+            <label for="admin_inv_notes" class="form-label">Administrative Notes</label>
+            {{ edit_form.notes }}
+          </div>
+          <button type="submit" class="btn-submit" style="margin-top: 0.25rem;">Save Invoice Changes</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- All Invoices Table -->
+<div class="dashboard-card">
+  <div class="dashboard-header">
+    <div>
+      <h2 class="dashboard-title">All System Invoices &amp; QR Receipts</h2>
+      <p class="brand-subtitle">{{ paid_count }} paid of {{ total_count }} total invoice{{ total_count|pluralize }}</p>
+    </div>
+    <div style="display: flex; gap: 0.65rem;">
+      <a href="{% url 'admin_reports_pdf' %}" class="btn-secondary">Download Report PDF</a>
+    </div>
+  </div>
+
+  <!-- Search & Filters -->
+  <form method="get" action="{% url 'admin_invoice_list' %}" style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+    <input type="text" name="q" value="{{ query }}" class="form-input no-icon" placeholder="Search invoice #, customer, distributor, or product..." style="flex: 2; min-width: 220px;">
+    <select name="distributor" class="form-input no-icon" style="flex: 1; min-width: 160px;">
+      <option value="">All Distributors</option>
+      {% for dist in distributors_list %}
+        <option value="{{ dist.id }}" {% if dist_filter == dist.id|stringformat:"s" %}selected{% endif %}>{{ dist.get_full_name|default:dist.username }}</option>
+      {% endfor %}
+    </select>
+    <select name="status" class="form-input no-icon" style="flex: 1; min-width: 140px;">
+      <option value="">All Statuses</option>
+      {% for val, label in status_choices %}
+        <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn-secondary">Filter</button>
+    {% if query or status_filter or dist_filter %}
+      <a href="{% url 'admin_invoice_list' %}" class="btn-secondary">Clear</a>
+    {% endif %}
+  </form>
+
+  {% if invoices %}
+    <div class="table-responsive">
+      <table class="customer-table">
+        <thead>
+          <tr>
+            <th>Invoice #</th>
+            <th>Distributor</th>
+            <th>Customer</th>
+            <th>Items</th>
+            <th>Total</th>
+            <th>Status</th>
+            <th>Date</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for inv in invoices %}
+          <tr>
+            <td><span class="accent-id">{{ inv.invoice_number }}</span></td>
+            <td>{{ inv.distributor.get_full_name|default:inv.distributor.username }}</td>
+            <td>
+              <strong>{{ inv.customer.name }}</strong>
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ inv.customer.email }}</div>
+            </td>
+            <td>{{ inv.product_summary }}</td>
+            <td><strong>&#8377;{{ inv.grand_total|floatformat:2 }}</strong></td>
+            <td>
+              <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
+                {{ inv.get_status_display }}
+              </span>
+            </td>
+            <td>{{ inv.issued_at|date:"d M Y, h:i A" }}</td>
+            <td>
+              <div class="table-actions">
+                <a href="{% url 'admin_invoice_detail' inv.id %}" class="btn-action" id="view-inv-{{ inv.id }}">View / Edit</a>
+                <a href="{% url 'admin_invoice_pdf' inv.id %}?download=1" class="btn-action">PDF</a>
+                <button
+                  type="button"
+                  class="btn-action btn-action-danger"
+                  data-confirm-delete
+                  data-delete-url="{% url 'admin_invoice_delete' inv.id %}"
+                  data-item-name="{{ inv.invoice_number }}"
+                  data-entity-type="invoice"
+                  id="del-inv-{{ inv.id }}"
+                >Delete</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination-bar" aria-label="Invoice pagination">
+      <div class="pagination-info">Showing page <strong>{{ page_obj.number }}</strong> of <strong>{{ page_obj.paginator.num_pages }}</strong></div>
+      <div class="pagination-links">
+        {% if page_obj.has_previous %}
+          <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}">&laquo; Prev</a>
+        {% else %}
+          <span class="page-link disabled">&laquo; Prev</span>
+        {% endif %}
+        {% for num in page_obj.paginator.page_range %}
+          {% if page_obj.number == num %}
+            <span class="page-link active">{{ num }}</span>
+          {% else %}
+            <a class="page-link" href="?page={{ num }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}">{{ num }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+          <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if dist_filter %}&distributor={{ dist_filter|urlencode }}{% endif %}">Next &raquo;</a>
+        {% else %}
+          <span class="page-link disabled">Next &raquo;</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  {% else %}
+    <div style="text-align: center; padding: 2.25rem 1rem; border: 1px dashed var(--color-border-dark); border-radius: var(--radius-md); background: #FAFAFA;">
+      <p style="font-weight: 600; color: var(--text-primary);">No invoices matched your filter.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

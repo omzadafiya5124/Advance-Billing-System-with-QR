@@ -16,7 +16,7 @@
       <span>Amount Collected</span>
       <span>Paid</span>
     </div>
-    <div class="dash-kpi-num">&#8377;{{ paid_revenue|default:"0.00" }}</div>
+    <div class="dash-kpi-num">&#8377;{{ paid_revenue|default:0|floatformat:2 }}</div>
     <div class="dash-kpi-sub">{{ paid_invoice_count|default:0 }} paid invoice{{ paid_invoice_count|pluralize }}</div>
   </div>
 
@@ -25,7 +25,7 @@
       <span>Pending Receivables</span>
       <span>Open</span>
     </div>
-    <div class="dash-kpi-num">&#8377;{{ pending_revenue|default:"0.00" }}</div>
+    <div class="dash-kpi-num">&#8377;{{ pending_revenue|default:0|floatformat:2 }}</div>
     <div class="dash-kpi-sub">{{ pending_invoice_count|default:0 }} unpaid / partial</div>
   </div>
 
@@ -35,7 +35,7 @@
       <a href="{% url 'invoice_list' %}" class="dash-panel-link">View &rarr;</a>
     </div>
     <div class="dash-kpi-num">{{ invoice_count|default:0 }}</div>
-    <div class="dash-kpi-sub">Total billed: &#8377;{{ total_revenue|default:"0.00" }}</div>
+    <div class="dash-kpi-sub">Total billed: &#8377;{{ total_revenue|default:0|floatformat:2 }}</div>
   </div>
 
   <div class="dash-kpi-card">
@@ -55,7 +55,7 @@
     <div class="dash-panel-header">
       <div>
         <h2 class="dash-panel-title">7-Day Billing &amp; Collection Trend</h2>
-        <p class="dash-panel-subtitle">Last 7 days billed: &#8377;{{ weekly_revenue|default:"0.00" }} across {{ weekly_invoice_count|default:0 }} invoice{{ weekly_invoice_count|pluralize }}</p>
+        <p class="dash-panel-subtitle">Last 7 days billed: &#8377;{{ weekly_revenue|default:0|floatformat:2 }} across {{ weekly_invoice_count|default:0 }} invoice{{ weekly_invoice_count|pluralize }}</p>
       </div>
       <div class="dash-panel-actions">
         <span class="stock-badge stock-ok">{{ collection_rate_pct|default:0 }}% Collected</span>
@@ -66,9 +66,9 @@
     <div class="dash-panel-body dash-panel-flex-body">
       <div class="dash-chart-bars" role="img" aria-label="7-day daily invoice revenue bar chart">
         {% for day in weekly_chart %}
-        <div class="dash-chart-col{% if day.is_today %} is-today{% endif %}" title="{{ day.date_str }}: &#8377;{{ day.total }} ({{ day.count }} invoice{{ day.count|pluralize }})">
+        <div class="dash-chart-col{% if day.is_today %} is-today{% endif %}" title="{{ day.date_str }}: &#8377;{{ day.total|floatformat:2 }} ({{ day.count }} invoice{{ day.count|pluralize }})">
           <div class="dash-chart-value">
-            {% if day.has_data %}&#8377;{{ day.total|floatformat:0 }}{% else %}-{% endif %}
+            {% if day.has_data %}&#8377;{{ day.total|floatformat:2 }}{% else %}-{% endif %}
           </div>
           <div class="dash-chart-track">
             <div class="dash-chart-bar{% if day.has_data %} has-value{% endif %}" data-height="{{ day.bar_pct }}"></div>
@@ -129,6 +129,74 @@
   </section>
 </div>
 
+<!-- Category Sales Revenue Pie Chart -->
+<section class="dash-panel" aria-label="Sales Revenue by Product Category Pie Chart" style="margin-bottom: 1.25rem;">
+  <div class="dash-panel-header">
+    <div>
+      <h2 class="dash-panel-title">Sales Revenue by Product Category</h2>
+      <p class="dash-panel-subtitle">Share of billed invoice revenue across product categories (cancelled invoices excluded)</p>
+    </div>
+    <div class="dash-panel-actions">
+      <a href="{% url 'distributor_reports' %}" class="dash-panel-link">Detailed Reports &rarr;</a>
+    </div>
+  </div>
+
+  <div class="dash-panel-body">
+    {% if category_pie_slices %}
+      <div class="pie-chart-layout">
+        <div class="pie-donut-wrap">
+          <svg viewBox="0 0 220 220" class="pie-donut-svg" role="img" aria-label="Sales revenue by category pie chart">
+            <circle cx="110" cy="110" r="70" fill="transparent" stroke="#F3F4F6" stroke-width="34" />
+            {% for sl in category_pie_slices %}
+            <circle
+              cx="110"
+              cy="110"
+              r="70"
+              fill="transparent"
+              stroke="{{ sl.color }}"
+              stroke-width="34"
+              stroke-dasharray="{{ sl.dash_len }} {{ sl.gap_len }}"
+              stroke-dashoffset="{{ sl.offset }}"
+              transform="rotate(-90 110 110)"
+            >
+              <title>{{ sl.label }}: &#8377;{{ sl.amount|floatformat:2 }} ({{ sl.pct }}%)</title>
+            </circle>
+            {% endfor %}
+          </svg>
+          <div class="pie-donut-center">
+            <span class="pie-center-label">Net Sales</span>
+            <span class="pie-center-value">&#8377;{{ pie_total_sales|default:0|floatformat:2 }}</span>
+          </div>
+        </div>
+
+        <div class="pie-legend-list">
+          {% for sl in category_pie_slices %}
+          <div class="pie-legend-row">
+            <div class="pie-legend-left">
+              <span class="pie-swatch" style="background: {{ sl.color }};"></span>
+              <div>
+                <div style="font-weight: 600; font-size: 0.88rem; color: var(--text-primary);">{{ sl.label }}</div>
+                <div class="pie-legend-meta">{{ sl.qty }} unit{{ sl.qty|pluralize }} sold</div>
+              </div>
+            </div>
+            <div class="pie-legend-right">
+              <span class="category-pill">{{ sl.pct }}%</span>
+              <strong style="font-size: 0.9rem; color: var(--text-primary);">&#8377;{{ sl.amount|floatformat:2 }}</strong>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    {% else %}
+      <div class="dash-panel-empty">
+        <p style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.35rem;">No category sales recorded yet</p>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Create an active QR invoice to visualize your sales breakdown by product category.</p>
+        <a href="{% url 'invoice_create' %}" class="btn-submit" style="width: auto; display: inline-flex; margin-top: 0; text-decoration: none;">+ Create QR Invoice</a>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
 <!-- Middle Asymmetric Row: Product Catalog Overview + Inventory & Customer Status -->
 <div class="dash-top-grid">
   <!-- Left Card: Product Catalog Overview -->
@@ -167,7 +235,7 @@
               </td>
               <td><span class="category-pill">{{ product.category }}</span></td>
               <td>{{ product.stock }} {{ product.unit }}</td>
-              <td><strong>&#8377;{{ product.price_with_gst }}</strong></td>
+              <td><strong>&#8377;{{ product.price_with_gst|floatformat:2 }}</strong></td>
               <td>
                 {% if product.stock == 0 %}
                   <span class="stock-badge stock-out">Out of Stock</span>
@@ -277,7 +345,7 @@
                 <strong>{{ inv.customer.name }}</strong>
                 <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ inv.product_summary }}</div>
               </td>
-              <td><strong>&#8377;{{ inv.grand_total }}</strong></td>
+              <td><strong>&#8377;{{ inv.grand_total|floatformat:2 }}</strong></td>
               <td>
                 <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
                   {{ inv.get_status_display }}

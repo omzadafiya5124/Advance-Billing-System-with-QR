@@ -110,19 +110,19 @@
     </div>
     <div class="meta-box">
       <div class="meta-box-label">Subtotal</div>
-      <div class="meta-box-value">&#8377;{{ decoded_invoice.subtotal }}</div>
+      <div class="meta-box-value">&#8377;{{ decoded_invoice.subtotal|floatformat:2 }}</div>
     </div>
     <div class="meta-box">
       <div class="meta-box-label">Discount</div>
-      <div class="meta-box-value">- &#8377;{{ decoded_invoice.discount }}</div>
+      <div class="meta-box-value">- &#8377;{{ decoded_invoice.discount|floatformat:2 }}</div>
     </div>
     <div class="meta-box">
       <div class="meta-box-label">Total GST</div>
-      <div class="meta-box-value">+ &#8377;{{ decoded_invoice.gst }}</div>
+      <div class="meta-box-value">+ &#8377;{{ decoded_invoice.gst|floatformat:2 }}</div>
     </div>
     <div class="meta-box" style="background: var(--color-soft-orange); border-color: var(--accent-border);">
       <div class="meta-box-label" style="color: var(--accent-primary);">Grand Total</div>
-      <div class="meta-box-value" style="color: var(--accent-primary);">&#8377;{{ decoded_invoice.total }}</div>
+      <div class="meta-box-value" style="color: var(--accent-primary);">&#8377;{{ decoded_invoice.total|floatformat:2 }}</div>
     </div>
   </div>
 

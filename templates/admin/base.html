@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block body_class %}theme-admin app-shell-body{% endblock %}
+
+{% block shell %}
+<div class="app-shell" id="app-shell">
+  <!-- Mobile Sidebar Backdrop -->
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+  <!-- Left Navigation Sidebar -->
+  <aside class="app-sidebar" id="app-sidebar" aria-label="Admin Navigation">
+    <!-- Brand -->
+    <div class="sidebar-brand">
+      <a href="{% url 'admin_dashboard' %}" class="sidebar-brand-link">
+        <span class="sidebar-brand-icon">
+          <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+          </svg>
+        </span>
+        <span class="sidebar-brand-text">
+          <span class="sidebar-brand-title">Advance Billing</span>
+          <span class="sidebar-brand-sub">Admin Control Panel</span>
+        </span>
+      </a>
+      <button type="button" class="sidebar-close-mobile" id="sidebar-close-mobile" aria-label="Close navigation">&times;</button>
+    </div>
+
+    <!-- Scrollable Navigation Links -->
+    <nav class="sidebar-nav">
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Overview</div>
+        <a href="{% url 'admin_dashboard' %}" class="sidebar-link {% if request.resolver_match.url_name == 'admin_dashboard' %}is-active{% endif %}">
+          <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path>
+          </svg>
+          <span>Dashboard</span>
+        </a>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">All Data Management</div>
+        <a href="{% url 'admin_distributor_list' %}" class="sidebar-link {% if request.resolver_match.url_name == 'admin_distributor_list' or request.resolver_match.url_name == 'admin_distributor_add' or request.resolver_match.url_name == 'admin_distributor_edit' %}is-active{% endif %}">
+          <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path>
+          </svg>
+          <span>Distributors</span>
+          <span class="sidebar-count-pill">{{ admin_nav_distributor_count|default:0 }}</span>
+        </a>
+        <a href="{% url 'admin_customer_list' %}" class="sidebar-link {% if request.resolver_match.url_name == 'admin_customer_list' or request.resolver_match.url_name == 'admin_customer_add' or request.resolver_match.url_name == 'admin_customer_edit' %}is-active{% endif %}">
+          <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path>
+          </svg>
+          <span>Customers</span>
+          <span class="sidebar-count-pill">{{ admin_nav_customer_count|default:0 }}</span>
+        </a>
+        <a href="{% url 'admin_product_list' %}" class="sidebar-link {% if request.resolver_match.url_name == 'admin_product_list' or request.resolver_match.url_name == 'admin_product_add' or request.resolver_match.url_name == 'admin_product_edit' %}is-active{% endif %}">
+          <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
+          </svg>
+          <span>Products</span>
+          <span class="sidebar-count-pill">{{ admin_nav_product_count|default:0 }}</span>
+        </a>
+        <a href="{% url 'admin_invoice_list' %}" class="sidebar-link {% if request.resolver_match.url_name == 'admin_invoice_list' or request.resolver_match.url_name == 'admin_invoice_detail' or request.resolver_match.url_name == 'admin_invoice_edit' %}is-active{% endif %}">
+          <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+          </svg>
+          <span>Invoices &amp; QR</span>
+          <span class="sidebar-count-pill">{{ admin_nav_invoice_count|default:0 }}</span>
+        </a>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Reports &amp; Access</div>
+        <a href="{% url 'admin_dashboard' %}#admin-reports-section" class="sidebar-link">
+          <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+          </svg>
+          <span>Analytics &amp; Reports</span>
+        </a>
+        <a href="{% url 'admin_user_list' %}" class="sidebar-link {% if request.resolver_match.url_name == 'admin_user_list' or request.resolver_match.url_name == 'admin_user_add' or request.resolver_match.url_name == 'admin_user_edit' %}is-active{% endif %}">
+          <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path>
+          </svg>
+          <span>Admin Accounts</span>
+          <span class="sidebar-count-pill">{{ admin_nav_admin_count|default:0 }}</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Bottom Admin Profile Card + Logout Button -->
+    <div class="sidebar-footer-bar">
+      <a href="{% url 'admin_user_edit' user.id %}" class="sidebar-user-card">
+        <div class="sidebar-user-avatar">{{ nav_initials|default:"AD" }}</div>
+        <div class="sidebar-user-meta">
+          <div class="sidebar-user-name">{{ nav_display_name|default:user.username }}</div>
+          <div class="sidebar-user-role">System Administrator</div>
+        </div>
+      </a>
+      <a href="{% url 'admin_logout' %}" class="sidebar-logout-btn" id="logout-btn" title="Logout" aria-label="Logout">
+        <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+        </svg>
+        <span>Logout</span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- Right Workspace Column -->
+  <div class="app-workspace">
+    <!-- Top Header Bar -->
+    <header class="app-topbar">
+      <div class="topbar-left">
+        <button type="button" class="topbar-toggle-btn" id="sidebar-toggle-btn" aria-label="Toggle sidebar">
+          <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+        </button>
+        <div class="topbar-breadcrumb">
+          {% block breadcrumb %}
+            <span class="crumb-muted">Admin Panel</span>
+            <span class="crumb-sep">/</span>
+            <span class="crumb-current">Dashboard</span>
+          {% endblock %}
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <form method="get" action="{% url 'admin_invoice_list' %}" class="topbar-search-form">
+          <svg class="topbar-search-icon" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+          </svg>
+          <input
+            type="text"
+            name="q"
+            class="topbar-search-input"
+            placeholder="Search invoices, customers, distributors..."
+            aria-label="Search invoices"
+          >
+        </form>
+
+        <div class="topbar-date-pill">
+          <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+          </svg>
+          <span>{% now "M d, Y" %}</span>
+        </div>
+
+        <a href="{% url 'admin_distributor_add' %}" class="topbar-icon-btn" title="Add Distributor" aria-label="Add Distributor">
+          <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5"></path>
+          </svg>
+        </a>
+
+        <a href="{% url 'admin_customer_add' %}" class="topbar-icon-btn" title="Add Customer" aria-label="Add Customer">
+          <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path>
+          </svg>
+        </a>
+
+        <a href="{% url 'admin_product_add' %}" class="topbar-icon-btn" title="Add Product" aria-label="Add Product">
+          <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+          </svg>
+        </a>
+
+        <a href="{% url 'admin_user_edit' user.id %}" class="topbar-avatar-pill" title="My Admin Account">
+          {{ nav_initials|default:"AD" }}
+        </a>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="app-main-content">
+      {% block workspace_messages %}
+        {% if messages %}
+        <div class="messages-container" role="alert" aria-live="polite">
+          {% for message in messages %}
+            <div class="alert alert-dismissible alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
+              <div class="alert-content">
+                <span>{{ message }}</span>
+              </div>
+              <button type="button" class="alert-close-btn" data-dismiss-alert aria-label="Dismiss alert">&times;</button>
+            </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      {% endblock %}
+
+      {% block workspace_content %}{% endblock %}
+    </main>
+
+    <footer class="workspace-footer">
+      <span>&copy; {% now "Y" %} Advance Billing System with QR &bull; Admin Control Panel</span>
+      <span class="workspace-footer-status">Route Status: Protected (/admin/)</span>
+    </footer>
+  </div>
+</div>
+
+{% include "distributor/_delete_modal.html" %}
+{% endblock %}

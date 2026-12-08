@@ -1,238 +1,309 @@
-{% extends "base.html" %}
+{% extends "admin/base.html" %}
 
 {% block title %}Admin Dashboard &amp; Reports - Advance Billing System with QR{% endblock %}
 
-{% block body_class %}theme-admin{% endblock %}
+{% block breadcrumb %}
+  <span class="crumb-muted">Admin Dashboard</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">Distributor Network &amp; Data Analytics</span>
+{% endblock %}
 
-{% block content %}
-<div class="dashboard-container" style="max-width: 1240px;">
-  <!-- Messages -->
-  {% if messages %}
-  <div class="messages-container" role="alert" aria-live="polite">
-    {% for message in messages %}
-      <div class="alert alert-dismissible alert-{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'info' %}info{% else %}success{% endif %}">
-        <span>{{ message }}</span>
-        <button type="button" class="alert-close-btn" data-dismiss-alert aria-label="Dismiss alert">&times;</button>
-      </div>
-    {% endfor %}
+{% block workspace_content %}
+<!-- Top Executive Header Strip -->
+<div class="dashboard-card" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header" style="margin-bottom: 1rem;">
+    <div>
+      <div class="brand-badge" style="margin-bottom: 0.45rem;">Admin Control Panel</div>
+      <h1 class="dashboard-title">Admin Dashboard</h1>
+      <p class="brand-subtitle">
+        Welcome, <strong>{{ user.get_full_name|default:user.username }}</strong> &bull; System-Wide Distributor Data, Product Pricing &amp; Analytics
+      </p>
+    </div>
+    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+      {% if report_generated %}
+        <a href="{% url 'admin_reports_pdf' %}?start_date={{ report_start_date|date:'Y-m-d' }}&end_date={{ report_end_date|date:'Y-m-d' }}&status={{ report_form.status.value|default:'' }}&generate_report=1" class="btn-submit" id="btn-download-admin-pdf" style="width: auto; margin-top: 0; padding: 0.65rem 1.25rem; text-decoration: none;">Download Report PDF</a>
+      {% else %}
+        <a href="{% url 'admin_reports_pdf' %}" class="btn-submit" id="btn-download-admin-pdf" style="width: auto; margin-top: 0; padding: 0.65rem 1.25rem; text-decoration: none;">Download Report PDF</a>
+      {% endif %}
+    </div>
   </div>
-  {% endif %}
 
-  <!-- Admin Top Overview Card -->
-  <div class="dashboard-card" style="margin-bottom: 1.25rem;">
-    <div class="dashboard-header">
+  <!-- Admin Oversight KPI Summary (No Admin direct-sales card; focused on Distributor data & catalog) -->
+  <div class="dash-kpi-strip" style="margin-bottom: 0;" aria-label="Distributor Network Metrics">
+    <div class="dash-kpi-card is-accent">
+      <div class="dash-kpi-top">
+        <span>Distributors Network</span>
+        <a href="{% url 'admin_distributor_list' %}" class="dash-panel-link">Manage &rarr;</a>
+      </div>
+      <div class="dash-kpi-num">{{ total_distributors|default:0 }}</div>
+      <div class="dash-kpi-sub">{{ active_distributors|default:0 }} active partner account{{ active_distributors|pluralize }}</div>
+    </div>
+
+    <div class="dash-kpi-card">
+      <div class="dash-kpi-top">
+        <span>Distributor Products</span>
+        <a href="{% url 'admin_product_list' %}" class="dash-panel-link">Catalog &rarr;</a>
+      </div>
+      <div class="dash-kpi-num">{{ total_products|default:0 }}</div>
+      <div class="dash-kpi-sub">Avg Price: &#8377;{{ avg_product_price|default:0|floatformat:2 }} &bull; Stock Value: &#8377;{{ total_catalog_value|default:0|floatformat:2 }}</div>
+    </div>
+
+    <div class="dash-kpi-card">
+      <div class="dash-kpi-top">
+        <span>Registered Customers</span>
+        <a href="{% url 'admin_customer_list' %}" class="dash-panel-link">Manage &rarr;</a>
+      </div>
+      <div class="dash-kpi-num">{{ total_customers|default:0 }}</div>
+      <div class="dash-kpi-sub">Across all distributors</div>
+    </div>
+
+    <div class="dash-kpi-card">
+      <div class="dash-kpi-top">
+        <span>Distributor Invoices</span>
+        <a href="{% url 'admin_invoice_list' %}" class="dash-panel-link">View all &rarr;</a>
+      </div>
+      <div class="dash-kpi-num">{{ active_invoices_count|default:0 }}</div>
+      <div class="dash-kpi-sub">{{ paid_invoices_count|default:0 }} paid &bull; {{ unpaid_invoices_count|default:0 }} open &bull; {{ cancelled_invoices_count|default:0 }} cancelled</div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 1: Distributor-wise Revenue vs Catalog Value Graph + Category Product Price & Stock Graph -->
+<div class="dash-top-grid">
+  <!-- Graph 1: Distributor Revenue vs Product Catalog Value -->
+  <section class="dash-panel" aria-label="Distributor Revenue and Product Catalog Graph">
+    <div class="dash-panel-header">
       <div>
-        <div class="brand-badge" style="margin-bottom: 0.45rem;">Admin Portal</div>
-        <h1 class="dashboard-title">Admin Dashboard</h1>
-        <p class="brand-subtitle">
-          Welcome, <strong>{{ user.get_full_name|default:user.username }}</strong> &bull; System Reports &amp; Billing Analytics
-        </p>
+        <h2 class="dash-panel-title">Distributor Revenue vs Product Stock Value</h2>
+        <p class="dash-panel-subtitle">Net active revenue (cancelled excluded) vs distributor catalog valuation</p>
       </div>
-      <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
-        <span class="user-badge">Administrator</span>
-        <a href="{% url 'admin_reports_csv' %}" class="btn-secondary" id="btn-export-reports-csv">Export Reports CSV</a>
-        <a href="/django-admin/" class="btn-secondary">Django Admin</a>
-        <a href="{% url 'admin_logout' %}" class="btn-logout" id="logout-btn">Logout</a>
+      <div class="admin-chart-legend">
+        <span class="admin-legend-item"><span class="admin-legend-swatch swatch-revenue"></span>Net Revenue</span>
+        <span class="admin-legend-item"><span class="admin-legend-swatch swatch-catalog"></span>Catalog Value</span>
       </div>
     </div>
 
-    <!-- System KPI Summary -->
-    <div class="dashboard-meta" style="margin-bottom: 0;">
-      <div class="meta-box">
-        <div class="meta-box-label">Distributors</div>
-        <div class="meta-box-value">{{ total_distributors|default:0 }}</div>
-      </div>
-      <div class="meta-box">
-        <div class="meta-box-label">Total Customers</div>
-        <div class="meta-box-value">{{ total_customers|default:0 }}</div>
-      </div>
-      <div class="meta-box">
-        <div class="meta-box-label">Total Products</div>
-        <div class="meta-box-value">{{ total_products|default:0 }}</div>
-      </div>
-      <div class="meta-box">
-        <div class="meta-box-label">Total Invoices</div>
-        <div class="meta-box-value">{{ total_invoices|default:0 }}</div>
-      </div>
-      <div class="meta-box" style="background: var(--color-soft-orange); border-color: var(--accent-border);">
-        <div class="meta-box-label" style="color: var(--accent-primary);">Total Billed Revenue</div>
-        <div class="meta-box-value" style="color: var(--accent-primary);">&#8377;{{ total_revenue|default:"0.00" }}</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Dedicated Reports Section -->
-  <section id="admin-reports-section" aria-label="Reports Section">
-    <div class="dash-top-grid">
-      <!-- Left: Distributor Performance Report -->
-      <div class="dash-panel">
-        <div class="dash-panel-header">
-          <div>
-            <h2 class="dash-panel-title">Reports: Distributor Activity &amp; Revenue</h2>
-            <p class="dash-panel-subtitle">Aggregated customers, products, invoices, and billed revenue per distributor</p>
+    <div class="dash-panel-body dash-panel-flex-body">
+      {% if distributor_chart %}
+        <div class="admin-dist-chart-grid" role="img" aria-label="Distributor revenue versus product stock value bar chart">
+          {% for d in distributor_chart %}
+          <div
+            class="admin-dist-chart-col"
+            title="{{ d.name }} | Revenue: &#8377;{{ d.billed_revenue|floatformat:2 }} | Catalog Value: &#8377;{{ d.catalog_value|floatformat:2 }} | Avg Price: &#8377;{{ d.avg_price|floatformat:2 }}"
+          >
+            <div class="admin-dist-chart-meta">&#8377;{{ d.billed_revenue|floatformat:2 }}</div>
+            <div class="admin-dual-track-pair">
+              <div class="admin-dual-track track-rev">
+                <div class="dash-chart-bar{% if d.has_rev %} has-value{% endif %}" data-height="{{ d.rev_bar_pct }}"></div>
+              </div>
+              <div class="admin-dual-track">
+                <div class="dash-chart-bar bar-catalog{% if d.has_cat %} has-value{% endif %}" data-height="{{ d.cat_bar_pct }}"></div>
+              </div>
+            </div>
+            <div class="admin-dist-chart-name">{{ d.short_name }}</div>
+            <div class="admin-dist-chart-meta">Avg &#8377;{{ d.avg_price|floatformat:2 }}</div>
           </div>
+          {% endfor %}
         </div>
-
-        {% if distributor_reports %}
-          <div class="dash-table-wrap">
-            <table class="dash-table">
-              <thead>
-                <tr>
-                  <th>Distributor</th>
-                  <th>Customers</th>
-                  <th>Products</th>
-                  <th>Invoices</th>
-                  <th>Revenue</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for dist in distributor_reports %}
-                <tr>
-                  <td>
-                    <strong>{{ dist.get_full_name|default:dist.username }}</strong>
-                    <div style="font-size: 0.75rem; color: var(--text-secondary);">{{ dist.email }}</div>
-                  </td>
-                  <td>{{ dist.customers_count }}</td>
-                  <td>{{ dist.products_count }}</td>
-                  <td>{{ dist.invoices_count }}</td>
-                  <td><strong style="color: var(--accent-primary);">&#8377;{{ dist.billed_revenue }}</strong></td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        {% else %}
-          <div class="dash-panel-body">
-            <p style="font-size: 0.875rem; color: var(--text-secondary);">No distributor records found yet.</p>
-          </div>
-        {% endif %}
-      </div>
-
-      <!-- Right: Revenue & Stock Health Summary -->
-      <div class="dash-panel">
-        <div class="dash-panel-header">
-          <div>
-            <h2 class="dash-panel-title">Payment &amp; Stock Report</h2>
-            <p class="dash-panel-subtitle">Collection status and low-stock alerts</p>
-          </div>
+      {% else %}
+        <div class="dash-panel-empty">
+          <p style="font-size: 0.875rem; color: var(--text-secondary);">No distributor analytics available yet.</p>
         </div>
-        <div class="dash-panel-body">
-          <div class="status-kpi-grid" style="margin-bottom: 1rem;">
-            <div class="status-kpi-tile">
-              <div class="status-kpi-label"><span class="kpi-dot dot-green"></span>Paid Revenue</div>
-              <div class="status-kpi-value" style="font-size: 1.15rem;">&#8377;{{ paid_revenue|default:"0.00" }}</div>
-            </div>
-            <div class="status-kpi-tile">
-              <div class="status-kpi-label"><span class="kpi-dot dot-orange"></span>Pending Revenue</div>
-              <div class="status-kpi-value" style="font-size: 1.15rem;">&#8377;{{ unpaid_revenue|default:"0.00" }}</div>
-            </div>
-            <div class="status-kpi-tile">
-              <div class="status-kpi-label"><span class="kpi-dot dot-green"></span>Paid Invoices</div>
-              <div class="status-kpi-value">{{ paid_invoices_count|default:0 }}</div>
-            </div>
-            <div class="status-kpi-tile">
-              <div class="status-kpi-label"><span class="kpi-dot dot-red"></span>Open Invoices</div>
-              <div class="status-kpi-value">{{ unpaid_invoices_count|default:0 }}</div>
-            </div>
-          </div>
+      {% endif %}
 
-          <div class="section-heading" style="margin-bottom: 0.5rem;">Low Stock Products (&le; 5)</div>
-          {% if low_stock_products %}
-            <ul style="list-style: none; padding: 0; margin: 0; font-size: 0.82rem;">
-              {% for lp in low_stock_products %}
-                <li style="display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px dashed var(--color-border-gray);">
-                  <span>{{ lp.name }}</span>
-                  <span class="stock-badge {% if lp.stock == 0 %}stock-out{% else %}stock-low{% endif %}">{{ lp.stock }} {{ lp.unit }}</span>
-                </li>
-              {% endfor %}
-            </ul>
+      <div class="dash-collection-summary">
+        <div class="dash-collection-head">
+          <span>Catalog Stock Health ({{ total_stock_units|default:0 }} total units)</span>
+          <span>{{ in_stock_count|default:0 }} In Stock &bull; {{ low_stock_count|default:0 }} Low &bull; {{ out_of_stock_count|default:0 }} Out</span>
+        </div>
+        <div class="status-bar-track" style="margin-bottom: 0;">
+          {% if total_products > 0 %}
+            <div class="status-bar-seg seg-instock" data-width="{{ in_stock_pct }}"></div>
+            <div class="status-bar-seg seg-low" data-width="{{ low_stock_pct }}"></div>
+            <div class="status-bar-seg seg-out" data-width="{{ out_of_stock_pct }}"></div>
           {% else %}
-            <p style="font-size: 0.82rem; color: var(--text-secondary);">All catalog products have healthy stock levels.</p>
+            <div class="status-bar-seg" style="width: 100%; background: var(--color-border-gray);"></div>
           {% endif %}
         </div>
       </div>
     </div>
+  </section>
 
-    <!-- Filterable System Invoices & Date-Range Report -->
+  <!-- Graph 2: Category Product Price & Stock Distribution -->
+  <section class="dash-panel" aria-label="Product Price and Stock Distribution by Category">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">Product Price &amp; Stock by Category</h2>
+        <p class="dash-panel-subtitle">Average unit price and inventory valuation across all distributors</p>
+      </div>
+      <a href="{% url 'admin_product_list' %}" class="dash-panel-link">All Products &rarr;</a>
+    </div>
+
+    <div class="dash-panel-body">
+      {% if category_chart %}
+        <div class="admin-cat-list">
+          {% for cat in category_chart %}
+          <div class="admin-cat-row">
+            <div class="admin-cat-row-head">
+              <div>
+                <strong>{{ cat.category }}</strong>
+                <span class="admin-cat-row-meta">&bull; {{ cat.product_count }} item{{ cat.product_count|pluralize }} ({{ cat.total_stock }} units)</span>
+              </div>
+              <div class="admin-cat-row-meta">
+                Avg &#8377;{{ cat.avg_price|floatformat:2 }} &bull; <strong style="color: var(--accent-primary);">&#8377;{{ cat.stock_value|floatformat:2 }}</strong>
+              </div>
+            </div>
+            <div class="admin-cat-track">
+              <div class="status-bar-seg" data-width="{{ cat.bar_pct }}"></div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="dash-panel-empty">
+          <p style="font-size: 0.875rem; color: var(--text-secondary);">No product categories recorded yet.</p>
+        </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<!-- Row 2: 7-Day Distributor Network Invoice Trend + Recent System Activity -->
+<div class="dash-top-grid">
+  <!-- Graph 3: 7-Day Distributor Network Trend -->
+  <section class="dash-panel" aria-label="7-Day Distributor Network Trend">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">7-Day Distributor Invoice Trend</h2>
+        <p class="dash-panel-subtitle">Last 7 days network volume: &#8377;{{ weekly_revenue|default:0|floatformat:2 }} across {{ weekly_invoice_count|default:0 }} invoice{{ weekly_invoice_count|pluralize }}</p>
+      </div>
+      <div class="dash-panel-actions">
+        <span class="stock-badge stock-ok">{{ collection_rate_pct|default:0 }}% Collected</span>
+      </div>
+    </div>
+
+    <div class="dash-panel-body dash-panel-flex-body">
+      <div class="dash-chart-bars" role="img" aria-label="7-day distributor network invoice revenue bar chart">
+        {% for day in weekly_chart %}
+        <div class="dash-chart-col{% if day.is_today %} is-today{% endif %}" title="{{ day.date_str }}: &#8377;{{ day.total|floatformat:2 }} ({{ day.count }} invoice{{ day.count|pluralize }})">
+          <div class="dash-chart-value">
+            {% if day.has_data %}&#8377;{{ day.total|floatformat:2 }}{% else %}-{% endif %}
+          </div>
+          <div class="dash-chart-track">
+            <div class="dash-chart-bar{% if day.has_data %} has-value{% endif %}" data-height="{{ day.bar_pct }}"></div>
+          </div>
+          <div class="dash-chart-day">{{ day.label }}</div>
+          <div class="dash-chart-date">{{ day.date_str }}</div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="dash-collection-summary">
+        <div class="dash-collection-head">
+          <span>Network Invoice Settlement</span>
+          <span>{{ paid_invoices_count|default:0 }} Paid &bull; {{ unpaid_invoices_count|default:0 }} Open &bull; {{ cancelled_invoices_count|default:0 }} Cancelled</span>
+        </div>
+        <div class="status-bar-track" style="margin-bottom: 0;">
+          {% if total_invoices > 0 %}
+            <div class="status-bar-seg seg-instock" data-width="{{ paid_inv_pct }}"></div>
+            <div class="status-bar-seg seg-low" data-width="{{ pending_inv_pct }}"></div>
+            <div class="status-bar-seg seg-out" data-width="{{ cancelled_inv_pct }}"></div>
+          {% else %}
+            <div class="status-bar-seg" style="width: 100%; background: var(--color-border-gray);"></div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right Card: Live Activity Feed -->
+  <section class="dash-panel" aria-label="Recent System Activity">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">Recent System Activity</h2>
+        <p class="dash-panel-subtitle">Latest invoices &amp; customer registrations across all distributors</p>
+      </div>
+      <a href="{% url 'admin_invoice_list' %}" class="dash-panel-link">All Invoices &rarr;</a>
+    </div>
+
+    {% if recent_activity %}
+      <div class="dash-activity-list">
+        {% for item in recent_activity %}
+        <a href="{{ item.url }}" class="dash-activity-item">
+          <div class="dash-activity-main">
+            <div class="dash-activity-title">{{ item.title }}</div>
+            <div class="dash-activity-sub">{{ item.subtitle }} &bull; {{ item.timestamp|date:"d M, h:i A" }}</div>
+          </div>
+          <span class="{% if item.badge_class == 'category-pill' %}category-pill{% else %}stock-badge {{ item.badge_class }}{% endif %}">{{ item.badge }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="dash-panel-body dash-panel-empty">
+        <p style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.35rem;">No system activity yet</p>
+        <p style="font-size: 0.85rem; color: var(--text-secondary);">Invoices and customer records created across the platform will appear here.</p>
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+<!-- Dedicated Reports Section -->
+<section id="admin-reports-section" aria-label="Reports Section">
+  <div class="dash-top-grid">
+    <!-- Left: Distributor Performance, Product Price & Revenue Report -->
     <div class="dash-panel">
       <div class="dash-panel-header">
         <div>
-          <h2 class="dash-panel-title">Billing &amp; Invoices Date-Range Report</h2>
-          <p class="dash-panel-subtitle">Filter invoices by date range, view totals collected, and export as PDF or CSV</p>
+          <h2 class="dash-panel-title">Reports: Distributor Activity &amp; Revenue</h2>
+          <p class="dash-panel-subtitle">Customers, products, average product price, catalog value, invoices, and revenue per distributor</p>
         </div>
         <div class="dash-panel-actions">
-          {% if report_generated %}
-            <a href="{% url 'admin_reports_pdf' %}?start_date={{ report_start_date|date:'Y-m-d' }}&end_date={{ report_end_date|date:'Y-m-d' }}&status={{ report_form.status.value|default:'' }}&generate_report=1" class="btn-action" id="btn-admin-report-pdf">Download Report PDF</a>
-          {% else %}
-            <a href="{% url 'admin_reports_pdf' %}" class="btn-action" id="btn-admin-report-pdf">Download Report PDF</a>
-          {% endif %}
-          <a href="{% url 'admin_reports_csv' %}" class="dash-panel-link">Download CSV &rarr;</a>
+          <a href="{% url 'admin_distributor_add' %}" class="btn-action">+ Add Distributor</a>
+          <a href="{% url 'admin_distributor_list' %}" class="dash-panel-link">View all &rarr;</a>
         </div>
       </div>
 
-      <div class="dash-panel-body" style="padding-bottom: 0;">
-        <form method="get" action="{% url 'admin_dashboard' %}" novalidate class="date-range-report-form" id="admin-date-range-report-form" style="margin-bottom: 1rem;">
-          <input type="hidden" name="generate_report" value="1">
-          <div class="form-row-3">
-            <div class="form-group">
-              <label for="report_start_date" class="form-label form-label-required">Start Date</label>
-              {{ report_form.start_date }}
-            </div>
-            <div class="form-group">
-              <label for="report_end_date" class="form-label form-label-required">End Date</label>
-              {{ report_form.end_date }}
-            </div>
-            <div class="form-group">
-              <label for="report_status" class="form-label">Status</label>
-              {{ report_form.status }}
-            </div>
-          </div>
-
-          <div class="field-error-msg {% if report_form.non_field_errors %}visible{% endif %}" id="error-date-range" role="alert" style="margin-bottom: 0.75rem;">
-            <span>{% if report_form.non_field_errors %}{{ report_form.non_field_errors.0 }}{% endif %}</span>
-          </div>
-
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;">
-            <div style="display: flex; gap: 1.25rem; font-size: 0.86rem; color: var(--text-secondary);">
-              <span>Range Invoices: <strong style="color: var(--text-primary);">{{ range_invoice_count|default:0 }}</strong></span>
-              <span>Amount Collected (Paid): <strong style="color: #065F46;">&#8377;{{ range_amount_collected|default:"0.00" }}</strong></span>
-            </div>
-            <div style="display: flex; gap: 0.65rem;">
-              <a href="{% url 'admin_dashboard' %}" class="btn-secondary">Reset</a>
-              <button type="submit" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.25rem;">Generate Report</button>
-            </div>
-          </div>
-        </form>
-      </div>
-
-      {% if report_invoices %}
+      {% if distributor_reports %}
         <div class="dash-table-wrap">
           <table class="dash-table">
             <thead>
               <tr>
-                <th>Invoice #</th>
                 <th>Distributor</th>
-                <th>Customer</th>
-                <th>Product Summary</th>
-                <th>Grand Total</th>
-                <th>Status</th>
-                <th>Date</th>
+                <th>Customers</th>
+                <th>Products</th>
+                <th>Avg Price</th>
+                <th>Catalog Value</th>
+                <th>Invoices</th>
+                <th>Net Revenue</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
-              {% for inv in report_invoices %}
+              {% for dist in distributor_reports %}
               <tr>
-                <td><span class="accent-id">{{ inv.invoice_number }}</span></td>
-                <td>{{ inv.distributor.get_full_name|default:inv.distributor.username }}</td>
-                <td><strong>{{ inv.customer.name }}</strong></td>
-                <td>{{ inv.product_summary }}</td>
-                <td><strong>&#8377;{{ inv.grand_total }}</strong></td>
                 <td>
-                  <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
-                    {{ inv.get_status_display }}
-                  </span>
+                  <strong>{{ dist.get_full_name|default:dist.username }}</strong>
+                  <div style="font-size: 0.75rem; color: var(--text-secondary);">{{ dist.email }}</div>
                 </td>
-                <td>{{ inv.issued_at|date:"d M Y, h:i A" }}</td>
+                <td>{{ dist.customers_count }}</td>
+                <td>{{ dist.products_count }} <span style="font-size: 0.74rem; color: var(--text-secondary);">({{ dist.total_stock }} u)</span></td>
+                <td>&#8377;{{ dist.avg_product_price|default:0|floatformat:2 }}</td>
+                <td>&#8377;{{ dist.catalog_value|default:0|floatformat:2 }}</td>
+                <td>
+                  {{ dist.active_invoices_count }} active
+                  {% if dist.cancelled_invoices_count %}
+                    <div style="font-size: 0.72rem; color: #991B1B;">{{ dist.cancelled_invoices_count }} cancelled</div>
+                  {% endif %}
+                </td>
+                <td>
+                  <strong style="color: var(--accent-primary);">&#8377;{{ dist.billed_revenue|default:0|floatformat:2 }}</strong>
+                  {% if dist.cancelled_revenue > 0 %}
+                    <div style="font-size: 0.72rem; color: #991B1B;">- &#8377;{{ dist.cancelled_revenue|floatformat:2 }} canc.</div>
+                  {% endif %}
+                </td>
+                <td>
+                  <a href="{% url 'admin_distributor_edit' dist.id %}" class="btn-action">Edit</a>
+                </td>
               </tr>
               {% endfor %}
             </tbody>
@@ -240,10 +311,163 @@
         </div>
       {% else %}
         <div class="dash-panel-body">
-          <p style="font-size: 0.875rem; color: var(--text-secondary);">No invoices match the current report filter.</p>
+          <p style="font-size: 0.875rem; color: var(--text-secondary);">No distributor records found yet.</p>
         </div>
       {% endif %}
     </div>
-  </section>
-</div>
+
+    <!-- Right: Revenue & Stock Health Summary -->
+    <div class="dash-panel">
+      <div class="dash-panel-header">
+        <div>
+          <h2 class="dash-panel-title">Payment &amp; Stock Report</h2>
+          <p class="dash-panel-subtitle">Distributor collection status and low-stock alerts</p>
+        </div>
+        <a href="{% url 'admin_product_list' %}?stock=low" class="dash-panel-link">Manage Stock &rarr;</a>
+      </div>
+      <div class="dash-panel-body">
+        <div class="status-kpi-grid" style="margin-bottom: 1rem;">
+          <div class="status-kpi-tile">
+            <div class="status-kpi-label"><span class="kpi-dot dot-green"></span>Paid Revenue</div>
+            <div class="status-kpi-value" style="font-size: 1.15rem;">&#8377;{{ paid_revenue|default:0|floatformat:2 }}</div>
+          </div>
+          <div class="status-kpi-tile">
+            <div class="status-kpi-label"><span class="kpi-dot dot-orange"></span>Pending Revenue</div>
+            <div class="status-kpi-value" style="font-size: 1.15rem;">&#8377;{{ unpaid_revenue|default:0|floatformat:2 }}</div>
+          </div>
+          <div class="status-kpi-tile">
+            <div class="status-kpi-label"><span class="kpi-dot dot-blue"></span>Net Active Revenue</div>
+            <div class="status-kpi-value" style="font-size: 1.15rem;">&#8377;{{ total_revenue|default:0|floatformat:2 }}</div>
+          </div>
+          <div class="status-kpi-tile">
+            <div class="status-kpi-label"><span class="kpi-dot dot-red"></span>Cancelled Deducted</div>
+            <div class="status-kpi-value" style="font-size: 1.15rem; color: #991B1B;">- &#8377;{{ cancelled_revenue|default:0|floatformat:2 }}</div>
+          </div>
+        </div>
+
+        <div class="section-heading" style="margin-bottom: 0.5rem;">Low Stock Products (&le; 5)</div>
+        {% if low_stock_products %}
+          <ul style="list-style: none; padding: 0; margin: 0; font-size: 0.82rem;">
+            {% for lp in low_stock_products %}
+              <li style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px dashed var(--color-border-gray);">
+                <div>
+                  <strong>{{ lp.name }}</strong>
+                  <span style="color: var(--text-secondary);">(&#8377;{{ lp.price|floatformat:2 }}{% if lp.distributor %} &bull; {{ lp.distributor.get_full_name|default:lp.distributor.username }}{% endif %})</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.45rem;">
+                  <span class="stock-badge {% if lp.stock == 0 %}stock-out{% else %}stock-low{% endif %}">{{ lp.stock }} {{ lp.unit }}</span>
+                  <a href="{% url 'admin_product_edit' lp.id %}" class="btn-action">Edit</a>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p style="font-size: 0.82rem; color: var(--text-secondary);">All catalog products have healthy stock levels.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Filterable System Invoices & Date-Range Report -->
+  <div class="dash-panel">
+    <div class="dash-panel-header">
+      <div>
+        <h2 class="dash-panel-title">Billing &amp; Invoices Date-Range Report</h2>
+        <p class="dash-panel-subtitle">Filter distributor invoices by date range, inspect net revenue (excluding cancelled), and export as PDF</p>
+      </div>
+      <div class="dash-panel-actions">
+        {% if report_generated %}
+          <a href="{% url 'admin_reports_pdf' %}?start_date={{ report_start_date|date:'Y-m-d' }}&end_date={{ report_end_date|date:'Y-m-d' }}&status={{ report_form.status.value|default:'' }}&generate_report=1" class="btn-action" id="btn-admin-report-pdf">Download Report PDF</a>
+        {% else %}
+          <a href="{% url 'admin_reports_pdf' %}" class="btn-action" id="btn-admin-report-pdf">Download Report PDF</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="dash-panel-body" style="padding-bottom: 0;">
+      <form method="get" action="{% url 'admin_dashboard' %}" novalidate class="date-range-report-form" id="admin-date-range-report-form" style="margin-bottom: 1rem;">
+        <input type="hidden" name="generate_report" value="1">
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="report_start_date" class="form-label form-label-required">Start Date</label>
+            {{ report_form.start_date }}
+          </div>
+          <div class="form-group">
+            <label for="report_end_date" class="form-label form-label-required">End Date</label>
+            {{ report_form.end_date }}
+          </div>
+          <div class="form-group">
+            <label for="report_status" class="form-label">Status</label>
+            {{ report_form.status }}
+          </div>
+        </div>
+
+        <div class="field-error-msg {% if report_form.non_field_errors %}visible{% endif %}" id="error-date-range" role="alert" style="margin-bottom: 0.75rem;">
+          <span>{% if report_form.non_field_errors %}{{ report_form.non_field_errors.0 }}{% endif %}</span>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;">
+          <div style="display: flex; gap: 1.25rem; flex-wrap: wrap; font-size: 0.86rem; color: var(--text-secondary);">
+            <span>Active Invoices: <strong style="color: var(--text-primary);">{{ range_active_count|default:0 }}</strong></span>
+            <span>Amount Collected (Paid): <strong style="color: #065F46;">&#8377;{{ range_amount_collected|default:0|floatformat:2 }}</strong></span>
+            <span>Net Active Revenue: <strong style="color: var(--accent-primary);">&#8377;{{ range_total_billed|default:0|floatformat:2 }}</strong></span>
+            {% if range_cancelled_count %}
+              <span>Cancelled Deducted ({{ range_cancelled_count }}): <strong style="color: #991B1B;">- &#8377;{{ range_cancelled_amount|default:0|floatformat:2 }}</strong></span>
+            {% endif %}
+          </div>
+          <div style="display: flex; gap: 0.65rem;">
+            <a href="{% url 'admin_dashboard' %}" class="btn-secondary">Reset</a>
+            <button type="submit" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.25rem;">Generate Report</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    {% if report_invoices %}
+      <div class="dash-table-wrap">
+        <table class="dash-table">
+          <thead>
+            <tr>
+              <th>Invoice #</th>
+              <th>Distributor</th>
+              <th>Customer</th>
+              <th>Product Summary</th>
+              <th>Grand Total</th>
+              <th>Status</th>
+              <th>Date</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for inv in report_invoices %}
+            <tr>
+              <td><span class="accent-id">{{ inv.invoice_number }}</span></td>
+              <td>{{ inv.distributor.get_full_name|default:inv.distributor.username }}</td>
+              <td><strong>{{ inv.customer.name }}</strong></td>
+              <td>{{ inv.product_summary }}</td>
+              <td><strong>&#8377;{{ inv.grand_total|floatformat:2 }}</strong></td>
+              <td>
+                <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
+                  {{ inv.get_status_display }}
+                </span>
+              </td>
+              <td>{{ inv.issued_at|date:"d M Y, h:i A" }}</td>
+              <td>
+                <div class="table-actions">
+                  <a href="{% url 'admin_invoice_detail' inv.id %}" class="btn-action">View / Edit</a>
+                  <a href="{% url 'admin_invoice_pdf' inv.id %}?download=1" class="btn-action">PDF</a>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="dash-panel-body">
+        <p style="font-size: 0.875rem; color: var(--text-secondary);">No invoices match the current report filter.</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
 {% endblock %}

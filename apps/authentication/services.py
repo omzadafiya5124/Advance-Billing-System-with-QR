@@ -6,11 +6,14 @@ All OTPs are sent by email with responsive HTML and plain text templates.
 """
 
 import base64
+import html
 import io
 import json
 import logging
 import secrets
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from smtplib import SMTPException
 from django.conf import settings
 from django.utils import timezone
 from django.core.mail import EmailMultiAlternatives
@@ -384,6 +387,15 @@ class OTPService:
         return email_sent
 
 
+def _format_money(value) -> str:
+    """Format any numeric/Decimal amount with exactly 2 digits after the decimal point."""
+    try:
+        dec = Decimal(str(value if value is not None and value != '' else '0.00'))
+    except (InvalidOperation, ValueError, TypeError):
+        dec = Decimal('0.00')
+    return f"{dec.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):.2f}"
+
+
 class InvoiceQRService:
     """
     Generates structured QR payloads and PNG base64 images from Invoice & InvoiceItem data.
@@ -397,10 +409,10 @@ class InvoiceQRService:
             'customer': invoice.customer.name,
             'product_count': len(items),
             'products': invoice.product_summary(),
-            'subtotal': str(invoice.subtotal),
-            'discount': str(invoice.total_discount),
-            'gst': str(invoice.total_gst),
-            'total': str(invoice.grand_total),
+            'subtotal': _format_money(invoice.subtotal),
+            'discount': _format_money(invoice.total_discount),
+            'gst': _format_money(invoice.total_gst),
+            'total': _format_money(invoice.grand_total),
             'status': invoice.status,
             'date': timezone.localtime(invoice.issued_at).strftime('%Y-%m-%d %H:%M') if invoice.issued_at else timezone.now().strftime('%Y-%m-%d %H:%M'),
         }
@@ -485,10 +497,10 @@ class InvoiceQRService:
             'customer': str(payload.get('customer') or 'Unknown Customer').strip(),
             'product_count': payload.get('product_count', 0),
             'products': str(payload.get('products') or '').strip(),
-            'subtotal': str(payload.get('subtotal') or '0.00'),
-            'discount': str(payload.get('discount') or '0.00'),
-            'gst': str(payload.get('gst') or '0.00'),
-            'total': str(payload.get('total') or '0.00'),
+            'subtotal': _format_money(payload.get('subtotal')),
+            'discount': _format_money(payload.get('discount')),
+            'gst': _format_money(payload.get('gst')),
+            'total': _format_money(payload.get('total')),
             'status': str(payload.get('status') or 'UNKNOWN').strip(),
             'date': str(payload.get('date') or '').strip(),
             'raw_text': decoded_text,
@@ -528,13 +540,164 @@ class InvoicePDFService:
         return pdf_buffer.getvalue()
 
 
-class ReportPDFService:
+class InvoiceEmailService:
     """
-    Renders date-range billing summary reports as PDF using xhtml2pdf.
+    Sends generated invoice PDFs to the customer's email address with branded
+    plain-text and HTML content.
     """
 
     @staticmethod
+    def send_invoice_pdf_email(invoice, sender_user=None):
+        """
+        Render the invoice PDF and email it to the invoice customer.
+
+        Returns:
+            tuple[bool, str, str]: (success, recipient_email, status_message)
+        """
+        recipient = (invoice.customer.email or '').strip()
+        if not recipient:
+            return (
+                False,
+                '',
+                f"Invoice {invoice.invoice_number} cannot be emailed because the customer has no email address.",
+            )
+
+        try:
+            pdf_bytes = InvoicePDFService.render_invoice_pdf(invoice)
+        except Exception:
+            logger.exception("Failed to render PDF for invoice %s before emailing %s", invoice.invoice_number, recipient)
+            return (
+                False,
+                recipient,
+                f"Could not email invoice {invoice.invoice_number}. Please try again later.",
+            )
+
+        sender = sender_user or invoice.distributor
+        distributor_profile = getattr(sender, 'profile', None)
+        company_name = (
+            distributor_profile.company_name.strip()
+            if distributor_profile and distributor_profile.company_name
+            else ''
+        ) or sender.get_full_name() or sender.username
+
+        issued_str = (
+            timezone.localtime(invoice.issued_at).strftime('%d %b %Y, %I:%M %p')
+            if invoice.issued_at
+            else timezone.localtime(timezone.now()).strftime('%d %b %Y, %I:%M %p')
+        )
+        subject = f"Invoice {invoice.invoice_number}"
+        formatted_total = _format_money(invoice.grand_total)
+        text_body = (
+            f"Dear {invoice.customer.name},\n\n"
+            f"Please find attached your invoice {invoice.invoice_number} from {company_name}.\n\n"
+            f"Invoice Number: {invoice.invoice_number}\n"
+            f"Date: {issued_str}\n"
+            f"Status: {invoice.get_status_display()}\n"
+            f"Grand Total: Rs. {formatted_total}\n\n"
+            "Thank you for your business."
+        )
+
+        safe_customer_name = html.escape(invoice.customer.name)
+        safe_company_name = html.escape(company_name)
+        safe_invoice_number = html.escape(invoice.invoice_number)
+        safe_status = html.escape(invoice.get_status_display())
+        safe_issued_str = html.escape(issued_str)
+        safe_grand_total = html.escape(formatted_total)
+
+        html_body = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>{html.escape(subject)}</title></head>
+<body style="margin: 0; padding: 0; background-color: #FAFAFA; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1F1F1F;">
+  <div style="max-width: 560px; margin: 28px auto; background-color: #FFFFFF; border: 1px solid #E5E5E5; border-radius: 12px; overflow: hidden;">
+    <div style="padding: 22px 28px; border-bottom: 2px solid #FFF4EA;">
+      <span style="display: inline-block; padding: 4px 12px; background-color: #FFF4EA; color: #C65D00; border: 1px solid #FCD9BD; border-radius: 9999px; font-size: 11px; font-weight: 700; text-transform: uppercase;">Tax Invoice</span>
+      <h1 style="font-size: 20px; font-weight: 700; color: #1F1F1F; margin: 10px 0 4px;">{safe_invoice_number}</h1>
+      <p style="font-size: 13px; color: #6B7280; margin: 0;">Issued by {safe_company_name}</p>
+    </div>
+    <div style="padding: 24px 28px; line-height: 1.6;">
+      <p style="font-size: 15px; font-weight: 600; margin: 0 0 10px;">Dear {safe_customer_name},</p>
+      <p style="font-size: 14px; color: #4B5563; margin: 0 0 18px;">
+        Thank you for your business. Your invoice PDF is attached to this email for your records.
+      </p>
+      <table style="width: 100%; border-collapse: collapse; background-color: #FAFAFA; border: 1px solid #E5E5E5; border-radius: 8px;">
+        <tr>
+          <td style="padding: 10px 14px; font-size: 13px; color: #6B7280; border-bottom: 1px solid #E5E5E5;">Invoice Number</td>
+          <td style="padding: 10px 14px; font-size: 13px; font-weight: 700; text-align: right; border-bottom: 1px solid #E5E5E5;">{safe_invoice_number}</td>
+        </tr>
+        <tr>
+          <td style="padding: 10px 14px; font-size: 13px; color: #6B7280; border-bottom: 1px solid #E5E5E5;">Issued Date</td>
+          <td style="padding: 10px 14px; font-size: 13px; font-weight: 600; text-align: right; border-bottom: 1px solid #E5E5E5;">{safe_issued_str}</td>
+        </tr>
+        <tr>
+          <td style="padding: 10px 14px; font-size: 13px; color: #6B7280; border-bottom: 1px solid #E5E5E5;">Payment Status</td>
+          <td style="padding: 10px 14px; font-size: 13px; font-weight: 600; text-align: right; border-bottom: 1px solid #E5E5E5;">{safe_status}</td>
+        </tr>
+        <tr>
+          <td style="padding: 12px 14px; font-size: 14px; font-weight: 700; color: #1F1F1F;">Grand Total</td>
+          <td style="padding: 12px 14px; font-size: 15px; font-weight: 800; color: #C65D00; text-align: right;">Rs. {safe_grand_total}</td>
+        </tr>
+      </table>
+    </div>
+    <div style="background-color: #F9FAFB; border-top: 1px solid #E5E5E5; padding: 14px 28px; text-align: center; font-size: 12px; color: #9CA3AF;">
+      Advance Billing System with QR &bull; Attached: Invoice_{safe_invoice_number}.pdf
+    </div>
+  </div>
+</body>
+</html>"""
+
+        email = EmailMultiAlternatives(
+            subject=subject,
+            body=text_body,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[recipient],
+        )
+        email.attach_alternative(html_body, "text/html")
+        email.attach(f"Invoice_{invoice.invoice_number}.pdf", pdf_bytes, 'application/pdf')
+
+        try:
+            sent_count = email.send(fail_silently=False)
+        except (OSError, SMTPException):
+            logger.exception("Failed to email invoice %s to %s", invoice.invoice_number, recipient)
+            return (
+                False,
+                recipient,
+                f"Could not email invoice {invoice.invoice_number}. Please try again later.",
+            )
+
+        if not sent_count:
+            logger.error("Email backend did not send invoice %s to %s", invoice.invoice_number, recipient)
+            return (
+                False,
+                recipient,
+                f"Could not email invoice {invoice.invoice_number}. Please try again later.",
+            )
+
+        return (
+            True,
+            recipient,
+            f"Invoice {invoice.invoice_number} was emailed to {recipient}.",
+        )
+
+
+class ReportPDFService:
+    """
+    Renders date-range and Admin oversight billing summary reports as PDF using xhtml2pdf.
+    """
+
+    @staticmethod
+    def _html_to_pdf(template_name: str, context: dict, error_msg: str) -> bytes:
+        from xhtml2pdf import pisa
+
+        html_string = render_to_string(template_name, context)
+        pdf_buffer = io.BytesIO()
+        pisa_status = pisa.CreatePDF(html_string, dest=pdf_buffer, encoding='utf-8')
+        if pisa_status.err:
+            raise RuntimeError(error_msg)
+        return pdf_buffer.getvalue()
+
+    @classmethod
     def render_date_range_report_pdf(
+        cls,
         invoices,
         start_date,
         end_date,
@@ -545,24 +708,34 @@ class ReportPDFService:
         portal_title='Admin Billing Report',
         generated_by=None,
     ) -> bytes:
-        from xhtml2pdf import pisa
+        return cls._html_to_pdf(
+            'distributor/report_pdf.html',
+            {
+                'invoices': invoices,
+                'start_date': start_date,
+                'end_date': end_date,
+                'total_invoices': total_invoices,
+                'amount_collected': _format_money(amount_collected),
+                'total_billed': _format_money(total_billed),
+                'status_label': status_label,
+                'portal_title': portal_title,
+                'generated_by': generated_by,
+                'generated_at': timezone.localtime(timezone.now()),
+                'page_size': getattr(settings, 'PDF_PAGE_SIZE', 'A4'),
+            },
+            "Failed to generate date-range report PDF.",
+        )
 
-        html_string = render_to_string('distributor/report_pdf.html', {
-            'invoices': invoices,
-            'start_date': start_date,
-            'end_date': end_date,
-            'total_invoices': total_invoices,
-            'amount_collected': amount_collected,
-            'total_billed': total_billed,
-            'status_label': status_label,
-            'portal_title': portal_title,
-            'generated_by': generated_by,
+    @classmethod
+    def render_admin_report_pdf(cls, context: dict) -> bytes:
+        """Render the tailored Admin Control Panel PDF with distributor, catalog, category, and net invoice analytics."""
+        payload = {
+            **context,
             'generated_at': timezone.localtime(timezone.now()),
             'page_size': getattr(settings, 'PDF_PAGE_SIZE', 'A4'),
-        })
-
-        pdf_buffer = io.BytesIO()
-        pisa_status = pisa.CreatePDF(html_string, dest=pdf_buffer, encoding='utf-8')
-        if pisa_status.err:
-            raise RuntimeError("Failed to generate date-range report PDF.")
-        return pdf_buffer.getvalue()
+        }
+        return cls._html_to_pdf(
+            'admin/report_pdf.html',
+            payload,
+            "Failed to generate Admin report PDF.",
+        )

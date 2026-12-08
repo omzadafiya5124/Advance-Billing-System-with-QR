@@ -10,6 +10,7 @@ from django.forms import BaseFormSet, formset_factory
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from .models import UserProfile, OTPVerification, Customer, Product, Invoice
 
 
@@ -152,12 +153,18 @@ class DistributorRegistrationForm(forms.Form):
     )
     phone = forms.CharField(
         label="Phone Number",
-        max_length=20,
-        error_messages={'required': "Phone number is required."},
+        max_length=10,
+        error_messages={
+            'required': "Phone number is required.",
+            'max_length': "Please enter a valid phone number (exactly 10 numeric digits, no letters or symbols).",
+        },
         widget=forms.TextInput(attrs={
             'class': 'form-input',
-            'placeholder': 'Enter your phone number (e.g. +91 9876543210)',
+            'placeholder': 'Enter 10-digit mobile number',
             'autocomplete': 'tel',
+            'inputmode': 'numeric',
+            'maxlength': '10',
+            'pattern': '[0-9]{10}',
             'id': 'reg_phone',
         })
     )
@@ -173,13 +180,13 @@ class DistributorRegistrationForm(forms.Form):
     )
 
     def clean_full_name(self):
-        name = self.cleaned_data.get('full_name', '').strip()
+        name = re.sub(r'\s+', ' ', self.cleaned_data.get('full_name', '').strip())
         if not name:
             raise ValidationError("Full name is required.")
         if len(name) < 2:
             raise ValidationError("Full name must be at least 2 characters long.")
-        if not re.search(r'[a-zA-Z]', name):
-            raise ValidationError("Full name must contain letters.")
+        if not re.fullmatch(r'[A-Za-z\s]+', name):
+            raise ValidationError("Full name must contain only alphabetic characters (numbers and special characters are not allowed).")
         return name
 
     def clean_email(self):
@@ -195,10 +202,8 @@ class DistributorRegistrationForm(forms.Form):
         phone = self.cleaned_data.get('phone', '').strip()
         if not phone:
             raise ValidationError("Phone number is required.")
-        # Remove formatting characters like space, dash, parenthesis
-        cleaned_digits = re.sub(r'[\s\-\(\)\+]', '', phone)
-        if not cleaned_digits.isdigit() or len(cleaned_digits) < 7 or len(cleaned_digits) > 15:
-            raise ValidationError("Please enter a valid phone number (7 to 15 digits).")
+        if not re.fullmatch(r'\d{10}', phone):
+            raise ValidationError("Please enter a valid phone number (exactly 10 numeric digits, no letters or symbols).")
         return phone
 
     def clean_password(self):
@@ -337,7 +342,7 @@ class CustomerForm(forms.ModelForm):
             raise ValidationError("Phone number is required.")
         digits_only = re.sub(r'[\s\-\(\)\+]', '', phone)
         if not digits_only.isdigit() or len(digits_only) < 7 or len(digits_only) > 15:
-            raise ValidationError("Please enter a valid phone number (7 to 15 digits).")
+            raise ValidationError("Please enter a valid phone number.")
         return phone
 
     def clean_address(self):
@@ -949,3 +954,213 @@ class DateRangeReportForm(forms.Form):
         if start_date and end_date and start_date > end_date:
             raise ValidationError("Invalid date range: End date must be on or after start date.")
         return cleaned
+
+
+class _BaseAdminAccountForm(forms.Form):
+    """Shared validation for Admin management of Distributor and Admin accounts."""
+    full_name = forms.CharField(
+        label="Full Name",
+        max_length=150,
+        error_messages={'required': "Full name is required."},
+        widget=forms.TextInput(attrs={
+            'class': 'form-input no-icon',
+            'placeholder': 'Enter full name',
+        })
+    )
+    email = forms.EmailField(
+        label="Email Address",
+        max_length=254,
+        error_messages={
+            'required': "Email address is required.",
+            'invalid': "Enter a valid email address.",
+        },
+        widget=forms.EmailInput(attrs={
+            'class': 'form-input no-icon',
+            'placeholder': 'user@example.com',
+        })
+    )
+    phone = forms.CharField(
+        label="Phone Number",
+        max_length=20,
+        required=False,
+        widget=forms.TextInput(attrs={
+            'class': 'form-input no-icon',
+            'placeholder': '10-digit phone number',
+        })
+    )
+    is_active = forms.BooleanField(
+        label="Active Account",
+        required=False,
+        initial=True,
+    )
+    password = forms.CharField(
+        label="Password",
+        required=False,
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-input no-icon',
+            'placeholder': 'Minimum 8 characters (leave blank to keep unchanged)',
+            'autocomplete': 'new-password',
+        })
+    )
+
+    def __init__(self, *args, user_instance=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user_instance = user_instance
+        if user_instance is None:
+            self.fields['password'].required = True
+            self.fields['password'].widget.attrs['placeholder'] = 'Create password (min 8 characters)'
+
+    def clean_full_name(self):
+        name = re.sub(r'\s+', ' ', self.cleaned_data.get('full_name', '').strip())
+        if not name:
+            raise ValidationError("Full name is required.")
+        if len(name) < 2:
+            raise ValidationError("Full name must be at least 2 characters long.")
+        if not re.fullmatch(r'[A-Za-z\s]+', name):
+            raise ValidationError("Full name must contain only alphabetic characters.")
+        return name
+
+    def clean_email(self):
+        email = self.cleaned_data.get('email', '').strip().lower()
+        if not email:
+            raise ValidationError("Email address is required.")
+        qs = User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email))
+        if self.user_instance is not None:
+            qs = qs.exclude(pk=self.user_instance.pk)
+        if qs.exists():
+            raise ValidationError("An account with this email address already exists.")
+        return email
+
+    def clean_phone(self):
+        phone = self.cleaned_data.get('phone', '').strip()
+        if not phone:
+            return ''
+        if not re.fullmatch(r'\d{10}', phone):
+            raise ValidationError("Please enter a valid 10-digit numeric phone number.")
+        return phone
+
+    def clean_password(self):
+        password = self.cleaned_data.get('password') or ''
+        if not password:
+            if self.user_instance is None:
+                raise ValidationError("Password is required when creating an account.")
+            return ''
+        if len(password) < 8:
+            raise ValidationError("Password must be at least 8 characters long.")
+        validate_password(password)
+        return password
+
+
+class AdminDistributorForm(_BaseAdminAccountForm):
+    """Admin form to create or edit any Distributor user & business profile."""
+    company_name = forms.CharField(
+        label="Business / Company Name",
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={
+            'class': 'form-input no-icon',
+            'placeholder': 'Optional business or agency name',
+        })
+    )
+    address = forms.CharField(
+        label="Business Address",
+        required=False,
+        widget=forms.Textarea(attrs={
+            'class': 'form-input form-textarea no-icon',
+            'placeholder': 'Optional business address',
+            'rows': 2,
+        })
+    )
+    gst_number = forms.CharField(
+        label="GST / Tax ID",
+        max_length=30,
+        required=False,
+        widget=forms.TextInput(attrs={
+            'class': 'form-input no-icon',
+            'placeholder': 'Optional GST / Tax ID',
+        })
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['phone'].required = True
+        self.fields['phone'].error_messages = {'required': "Phone number is required."}
+
+    def clean_gst_number(self):
+        return _validate_gst_value(self.cleaned_data.get('gst_number', ''))
+
+
+class AdminUserManageForm(_BaseAdminAccountForm):
+    """Admin form to create or edit Administrator accounts."""
+    pass
+
+
+class AdminCustomerForm(CustomerForm):
+    """Admin form to create or edit any Customer across any Distributor."""
+    distributor = forms.ModelChoiceField(
+        label="Assigned Distributor",
+        queryset=User.objects.filter(profile__role=UserProfile.Role.DISTRIBUTOR).order_by('first_name', 'username'),
+        empty_label="-- Select Distributor --",
+        error_messages={'required': "Please assign a distributor."},
+        widget=forms.Select(attrs={'class': 'form-input no-icon', 'id': 'admin_cust_distributor'}),
+    )
+
+    class Meta(CustomerForm.Meta):
+        fields = ['distributor'] + list(CustomerForm.Meta.fields) + ['is_active']
+
+    def clean_email(self):
+        email = self.cleaned_data.get('email', '').strip().lower()
+        if not email:
+            raise ValidationError("Email address is required.")
+        distributor = self.cleaned_data.get('distributor') or self.distributor
+        qs = Customer.objects.filter(email__iexact=email)
+        if distributor is not None:
+            qs = qs.filter(distributor=distributor)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise ValidationError("A customer with this email address already exists for this distributor.")
+        return email
+
+
+class AdminProductForm(ProductForm):
+    """Admin form to create or edit any Product across any Distributor."""
+    distributor = forms.ModelChoiceField(
+        label="Owning Distributor",
+        queryset=User.objects.filter(profile__role=UserProfile.Role.DISTRIBUTOR).order_by('first_name', 'username'),
+        empty_label="-- Select Distributor --",
+        error_messages={'required': "Please select an owning distributor."},
+        widget=forms.Select(attrs={'class': 'form-input no-icon', 'id': 'admin_prod_distributor'}),
+    )
+
+    class Meta(ProductForm.Meta):
+        fields = ['distributor'] + list(ProductForm.Meta.fields) + ['is_active']
+
+    def clean_sku(self):
+        sku = self.cleaned_data.get('sku', '').strip().upper()
+        if sku:
+            distributor = self.cleaned_data.get('distributor') or self.distributor
+            qs = Product.objects.filter(sku__iexact=sku)
+            if distributor is not None:
+                qs = qs.filter(distributor=distributor)
+            if self.instance and self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise ValidationError("A product with this SKU code already exists for this distributor.")
+        return sku
+
+
+class AdminInvoiceUpdateForm(forms.ModelForm):
+    """Admin form to update invoice payment status and notes."""
+    class Meta:
+        model = Invoice
+        fields = ['status', 'notes']
+        widgets = {
+            'status': forms.Select(attrs={'class': 'form-input no-icon', 'id': 'admin_inv_status'}),
+            'notes': forms.Textarea(attrs={
+                'class': 'form-input form-textarea no-icon',
+                'rows': 3,
+                'placeholder': 'Optional administrative or payment notes',
+                'id': 'admin_inv_notes',
+            }),
+        }

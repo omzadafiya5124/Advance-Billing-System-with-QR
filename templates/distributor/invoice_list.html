@@ -51,6 +51,16 @@
       >
         Download Invoice as PDF
       </a>
+      <form method="post" action="{% url 'invoice_email_share' selected_invoice.id %}">
+        {% csrf_token %}
+        <button
+          type="submit"
+          class="btn-secondary"
+          {% if not selected_invoice.customer.email %}disabled title="Add an email address to this customer before sharing"{% endif %}
+        >
+          Share Invoice by Email
+        </button>
+      </form>
     </div>
   </div>
 
@@ -83,10 +93,10 @@
             <tr>
               <td><strong>{{ it.product_name|default:it.product.name }}</strong></td>
               <td>{{ it.quantity }} {{ it.product.unit }}</td>
-              <td>&#8377;{{ it.unit_price }}</td>
-              <td>{{ it.discount_percent }}% (-&#8377;{{ it.discount_amount }})</td>
-              <td>{{ it.gst_rate }}% (+&#8377;{{ it.gst_amount }})</td>
-              <td><strong>&#8377;{{ it.line_total }}</strong></td>
+              <td>&#8377;{{ it.unit_price|floatformat:2 }}</td>
+              <td>{{ it.discount_percent|floatformat:2 }}% (-&#8377;{{ it.discount_amount|floatformat:2 }})</td>
+              <td>{{ it.gst_rate|floatformat:2 }}% (+&#8377;{{ it.gst_amount|floatformat:2 }})</td>
+              <td><strong>&#8377;{{ it.line_total|floatformat:2 }}</strong></td>
             </tr>
             {% endfor %}
           </tbody>
@@ -103,16 +113,16 @@
 
       <div class="meta-box">
         <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem; font-size: 0.88rem;">
-          <span>Subtotal</span><strong>&#8377;{{ selected_invoice.subtotal }}</strong>
+          <span>Subtotal</span><strong>&#8377;{{ selected_invoice.subtotal|floatformat:2 }}</strong>
         </div>
         <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem; font-size: 0.88rem;">
-          <span>Total Discount</span><strong style="color: #065F46;">- &#8377;{{ selected_invoice.total_discount }}</strong>
+          <span>Total Discount</span><strong style="color: #065F46;">- &#8377;{{ selected_invoice.total_discount|floatformat:2 }}</strong>
         </div>
         <div style="display: flex; justify-content: space-between; margin-bottom: 0.65rem; font-size: 0.88rem;">
-          <span>Total GST</span><strong>+ &#8377;{{ selected_invoice.total_gst }}</strong>
+          <span>Total GST</span><strong>+ &#8377;{{ selected_invoice.total_gst|floatformat:2 }}</strong>
         </div>
         <div style="display: flex; justify-content: space-between; padding-top: 0.65rem; border-top: 1px solid var(--color-border-gray); font-size: 1.05rem;">
-          <strong>Grand Total</strong><strong style="color: var(--accent-primary);">&#8377;{{ selected_invoice.grand_total }}</strong>
+          <strong>Grand Total</strong><strong style="color: var(--accent-primary);">&#8377;{{ selected_invoice.grand_total|floatformat:2 }}</strong>
         </div>
       </div>
     </div>
@@ -358,7 +368,7 @@
               <span>{{ inv.product_summary }}</span>
               <div style="font-size: 0.74rem; color: var(--text-secondary);">{{ inv.items.count }} item{{ inv.items.count|pluralize }}</div>
             </td>
-            <td><strong>&#8377;{{ inv.grand_total }}</strong></td>
+            <td><strong>&#8377;{{ inv.grand_total|floatformat:2 }}</strong></td>
             <td>
               <span class="stock-badge {% if inv.status == 'PAID' %}stock-ok{% elif inv.status == 'CANCELLED' %}stock-out{% else %}stock-low{% endif %}">
                 {{ inv.get_status_display }}
@@ -375,7 +385,7 @@
                   data-qr-src="{{ inv.qr_data_uri }}"
                   data-inv-number="{{ inv.invoice_number }}"
                   data-inv-customer="{{ inv.customer.name }}"
-                  data-inv-total="&#8377;{{ inv.grand_total }}"
+                  data-inv-total="&#8377;{{ inv.grand_total|floatformat:2 }}"
                   data-inv-summary="{{ inv.product_summary }}"
                   id="qr-btn-{{ inv.id }}"
                 >

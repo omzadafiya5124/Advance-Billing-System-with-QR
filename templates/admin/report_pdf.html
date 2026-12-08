@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Admin Control Panel Report - Advance Billing System with QR</title>
+  <style>
+    @page {
+      size: {{ page_size|default:"A4" }};
+      margin: 12mm;
+    }
+    body {
+      font-family: Helvetica, Arial, sans-serif;
+      color: #1F1F1F;
+      font-size: 9pt;
+      line-height: 1.4;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .brand-pill {
+      background-color: #C65D00;
+      color: #FFFFFF;
+      font-weight: bold;
+      padding: 5px 11px;
+      display: inline-block;
+      font-size: 10pt;
+      margin-bottom: 5px;
+    }
+    .report-title {
+      font-size: 15pt;
+      font-weight: bold;
+      margin: 3px 0;
+    }
+    .meta-muted {
+      font-size: 8.2pt;
+      color: #6B7280;
+    }
+    .divider {
+      border-top: 2px solid #C65D00;
+      margin: 10px 0;
+    }
+    .section-title {
+      font-size: 10.5pt;
+      font-weight: bold;
+      color: #1F1F1F;
+      margin: 14px 0 6px 0;
+      text-transform: uppercase;
+      border-left: 3px solid #C65D00;
+      padding-left: 6px;
+    }
+    .summary-grid td {
+      border: 1px solid #E5E5E5;
+      background-color: #FAFAFA;
+      padding: 8px 10px;
+      width: 25%;
+      vertical-align: top;
+    }
+    .summary-label {
+      font-size: 7.5pt;
+      text-transform: uppercase;
+      color: #6B7280;
+    }
+    .summary-value {
+      font-size: 11.5pt;
+      font-weight: bold;
+      color: #C65D00;
+      margin-top: 3px;
+    }
+    .summary-sub {
+      font-size: 7.4pt;
+      color: #6B7280;
+      margin-top: 2px;
+    }
+    .report-table {
+      margin-top: 6px;
+      border: 1px solid #E5E5E5;
+    }
+    .report-table th {
+      background-color: #1F1F1F;
+      color: #FFFFFF;
+      padding: 6px 7px;
+      font-size: 8pt;
+      text-align: left;
+      border-bottom: 2px solid #C65D00;
+    }
+    .report-table td {
+      padding: 6px 7px;
+      font-size: 8.2pt;
+      border-bottom: 1px solid #E5E5E5;
+      vertical-align: top;
+    }
+    .text-right {
+      text-align: right;
+    }
+    .cancelled-row td {
+      color: #991B1B;
+      background-color: #FEF2F2;
+    }
+  </style>
+</head>
+<body>
+  <table>
+    <tr>
+      <td style="width: 65%;">
+        <div class="brand-pill">ADVANCE BILLING SYSTEM WITH QR</div>
+        <div class="report-title">Admin Network, Catalog &amp; Revenue Report</div>
+        <div class="meta-muted">
+          Date Range:
+          {% if start_date and end_date %}
+            <strong>{{ start_date|date:"d M Y" }}</strong> to <strong>{{ end_date|date:"d M Y" }}</strong>
+          {% else %}
+            All Dates
+          {% endif %}
+          &nbsp;|&nbsp; Status Filter: <strong>{{ status_label|default:"All Statuses" }}</strong>
+        </div>
+      </td>
+      <td style="width: 35%; text-align: right;" class="meta-muted">
+        Generated: {{ generated_at|date:"d M Y, h:i A" }}<br>
+        {% if generated_by %}Prepared by: {{ generated_by }}{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <div class="divider"></div>
+
+  <!-- Executive Network Summary (Cancelled invoices excluded from Net Revenue) -->
+  <table class="summary-grid">
+    <tr>
+      <td>
+        <div class="summary-label">Distributors &amp; Clients</div>
+        <div class="summary-value">{{ total_distributors|default:0 }} / {{ total_customers|default:0 }}</div>
+        <div class="summary-sub">{{ active_distributors|default:0 }} active distributors</div>
+      </td>
+      <td>
+        <div class="summary-label">Catalog &amp; Avg Price</div>
+        <div class="summary-value">{{ total_products|default:0 }} items</div>
+        <div class="summary-sub">Avg: Rs. {{ avg_product_price|default:0|floatformat:2 }} | Val: Rs. {{ total_catalog_value|default:0|floatformat:2 }}</div>
+      </td>
+      <td>
+        <div class="summary-label">Net Active Revenue</div>
+        <div class="summary-value">Rs. {{ total_revenue|default:0|floatformat:2 }}</div>
+        <div class="summary-sub">Paid: Rs. {{ paid_revenue|default:0|floatformat:2 }} | Open: Rs. {{ unpaid_revenue|default:0|floatformat:2 }}</div>
+      </td>
+      <td>
+        <div class="summary-label">Cancelled Deducted</div>
+        <div class="summary-value" style="color: #991B1B;">- Rs. {{ cancelled_revenue|default:0|floatformat:2 }}</div>
+        <div class="summary-sub">{{ active_invoices_count|default:0 }} active | {{ cancelled_invoices_count|default:0 }} cancelled</div>
+      </td>
+    </tr>
+  </table>
+
+  <!-- Distributor Performance, Product Pricing & Revenue Table -->
+  <div class="section-title">Distributor-wise Catalog, Pricing &amp; Net Revenue</div>
+  <table class="report-table">
+    <thead>
+      <tr>
+        <th style="width: 24%;">Distributor</th>
+        <th style="width: 9%;" class="text-right">Clients</th>
+        <th style="width: 10%;" class="text-right">Products</th>
+        <th style="width: 13%;" class="text-right">Avg Price</th>
+        <th style="width: 15%;" class="text-right">Catalog Value</th>
+        <th style="width: 12%;" class="text-right">Active / Canc.</th>
+        <th style="width: 17%;" class="text-right">Net Revenue</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for dist in distributor_reports %}
+      <tr>
+        <td>
+          <strong>{{ dist.get_full_name|default:dist.username }}</strong><br>
+          <span class="meta-muted">{{ dist.email }}</span>
+        </td>
+        <td class="text-right">{{ dist.customers_count }}</td>
+        <td class="text-right">{{ dist.products_count }} ({{ dist.total_stock }})</td>
+        <td class="text-right">Rs. {{ dist.avg_product_price|default:0|floatformat:2 }}</td>
+        <td class="text-right">Rs. {{ dist.catalog_value|default:0|floatformat:2 }}</td>
+        <td class="text-right">{{ dist.active_invoices_count }} / {{ dist.cancelled_invoices_count }}</td>
+        <td class="text-right"><strong>Rs. {{ dist.billed_revenue|default:0|floatformat:2 }}</strong></td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="7" style="text-align: center; color: #6B7280; padding: 12px;">No distributor records found.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <!-- Category Price & Inventory Summary -->
+  <div class="section-title">Product Price &amp; Inventory by Category</div>
+  <table class="report-table">
+    <thead>
+      <tr>
+        <th style="width: 34%;">Category</th>
+        <th style="width: 16%;" class="text-right">Products</th>
+        <th style="width: 16%;" class="text-right">Total Stock</th>
+        <th style="width: 16%;" class="text-right">Avg Unit Price</th>
+        <th style="width: 18%;" class="text-right">Stock Value</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for cat in category_chart %}
+      <tr>
+        <td><strong>{{ cat.category }}</strong></td>
+        <td class="text-right">{{ cat.product_count }}</td>
+        <td class="text-right">{{ cat.total_stock }}</td>
+        <td class="text-right">Rs. {{ cat.avg_price|default:0|floatformat:2 }}</td>
+        <td class="text-right"><strong>Rs. {{ cat.stock_value|default:0|floatformat:2 }}</strong></td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="5" style="text-align: center; color: #6B7280; padding: 12px;">No product categories recorded.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <!-- Filtered Invoices Breakdown -->
+  <div class="section-title">Invoices Breakdown (Cancelled Excluded from Net Revenue)</div>
+  <table class="report-table">
+    <thead>
+      <tr>
+        <th style="width: 17%;">Invoice #</th>
+        <th style="width: 19%;">Distributor</th>
+        <th style="width: 19%;">Customer</th>
+        <th style="width: 19%;">Items</th>
+        <th style="width: 11%;">Status</th>
+        <th style="width: 15%;" class="text-right">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for inv in invoices %}
+      <tr {% if inv.status == 'CANCELLED' %}class="cancelled-row"{% endif %}>
+        <td><strong>{{ inv.invoice_number }}</strong><br><span class="meta-muted">{{ inv.issued_at|date:"d M Y" }}</span></td>
+        <td>{{ inv.distributor.get_full_name|default:inv.distributor.username }}</td>
+        <td>{{ inv.customer.name }}</td>
+        <td>{{ inv.product_summary }}</td>
+        <td>{{ inv.get_status_display }}</td>
+        <td class="text-right">
+          {% if inv.status == 'CANCELLED' %}
+            <s>Rs. {{ inv.grand_total|floatformat:2 }}</s>
+          {% else %}
+            <strong>Rs. {{ inv.grand_total|floatformat:2 }}</strong>
+          {% endif %}
+        </td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="6" style="text-align: center; color: #6B7280; padding: 12px;">No invoices match the selected filter.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>

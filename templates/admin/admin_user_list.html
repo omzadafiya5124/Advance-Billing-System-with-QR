@@ -1,0 +1,163 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Admin Accounts - Admin Control Panel{% endblock %}
+
+{% block breadcrumb %}
+  <span class="crumb-muted">Reports &amp; Access</span>
+  <span class="crumb-sep">/</span>
+  <span class="crumb-current">
+    {% if form_mode == 'add' %}Add Admin{% elif form_mode == 'edit' %}Edit Admin{% else %}Admin Accounts ({{ total_count }}){% endif %}
+  </span>
+{% endblock %}
+
+{% block workspace_content %}
+<!-- Unified Add / Edit Admin User Form Panel -->
+<div id="admin-user-form-panel" class="dashboard-card {% if form_mode == 'list' %}is-collapsed{% endif %}" style="margin-bottom: 1.25rem;">
+  <div class="dashboard-header">
+    <div>
+      <h1 class="dashboard-title">
+        {% if form_mode == 'edit' and editing_user %}Edit Administrator{% else %}Add New Administrator{% endif %}
+      </h1>
+      <p class="brand-subtitle">
+        {% if form_mode == 'edit' and editing_user %}
+          Updating administrator account for <strong>{{ editing_user.get_full_name|default:editing_user.username }}</strong>
+        {% else %}
+          Provision a new administrator account with full Admin Portal access
+        {% endif %}
+      </p>
+    </div>
+    <div>
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="admin-user-form-panel">Close Form</button>
+      {% else %}
+        <a href="{% url 'admin_user_list' %}" class="btn-secondary">Back to Admin Accounts</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form
+    method="post"
+    action="{% if form_mode == 'edit' and editing_user %}{% url 'admin_user_edit' editing_user.id %}{% else %}{% url 'admin_user_add' %}{% endif %}"
+    novalidate
+    autocomplete="off"
+  >
+    {% csrf_token %}
+
+    <div class="form-row-2">
+      <div class="form-group">
+        <label class="form-label form-label-required">Full Name</label>
+        {{ form.full_name }}
+        {% if form.full_name.errors %}<div class="field-error-msg visible"><span>{{ form.full_name.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label form-label-required">Email Address</label>
+        {{ form.email }}
+        {% if form.email.errors %}<div class="field-error-msg visible"><span>{{ form.email.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-row-2">
+      <div class="form-group">
+        <label class="form-label">Phone Number (10 Digits)</label>
+        {{ form.phone }}
+        {% if form.phone.errors %}<div class="field-error-msg visible"><span>{{ form.phone.errors.0 }}</span></div>{% endif %}
+      </div>
+      <div class="form-group">
+        <label class="form-label {% if form_mode != 'edit' %}form-label-required{% endif %}">Password</label>
+        {{ form.password }}
+        {% if form.password.errors %}<div class="field-error-msg visible"><span>{{ form.password.errors.0 }}</span></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-group" style="display: flex; align-items: center; gap: 0.6rem;">
+      {{ form.is_active }}
+      <label for="{{ form.is_active.id_for_label }}" style="font-size: 0.9rem; font-weight: 600; cursor: pointer;">Active Account</label>
+    </div>
+
+    <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.25rem;">
+      {% if form_mode == 'list' %}
+        <button type="button" class="btn-secondary" data-close-panel="admin-user-form-panel">Cancel</button>
+      {% else %}
+        <a href="{% url 'admin_user_list' %}" class="btn-secondary">Cancel</a>
+      {% endif %}
+      <button type="submit" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.8rem 1.65rem;">
+        {% if form_mode == 'edit' %}Save Changes{% else %}Create Administrator{% endif %}
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Admin Users Directory -->
+<div class="dashboard-card">
+  <div class="dashboard-header">
+    <div>
+      <h2 class="dashboard-title">Administrator Accounts</h2>
+      <p class="brand-subtitle">{{ total_count }} administrator account{{ total_count|pluralize }}</p>
+    </div>
+    {% if form_mode == 'list' %}
+      <button type="button" class="btn-submit" style="width: auto; margin-top: 0; padding: 0.65rem 1.15rem;" data-toggle-panel="admin-user-form-panel">+ Add Administrator</button>
+    {% endif %}
+  </div>
+
+  <form method="get" action="{% url 'admin_user_list' %}" style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+    <input type="text" name="q" value="{{ query }}" class="form-input no-icon" placeholder="Search admin name, email, or phone..." style="flex: 2; min-width: 220px;">
+    <button type="submit" class="btn-secondary">Search</button>
+    {% if query %}
+      <a href="{% url 'admin_user_list' %}" class="btn-secondary">Clear</a>
+    {% endif %}
+  </form>
+
+  {% if admin_users %}
+    <div class="table-responsive">
+      <table class="customer-table">
+        <thead>
+          <tr>
+            <th>Administrator</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for adm in admin_users %}
+          <tr>
+            <td>
+              <strong>{{ adm.get_full_name|default:adm.username }}</strong>
+              {% if adm.id == user.id %}<span class="category-pill" style="margin-left: 0.35rem;">You</span>{% endif %}
+            </td>
+            <td>{{ adm.email }}</td>
+            <td>{{ adm.profile.phone|default:"-" }}</td>
+            <td>
+              <span class="stock-badge {% if adm.is_active %}stock-ok{% else %}stock-out{% endif %}">
+                {% if adm.is_active %}Active{% else %}Inactive{% endif %}
+              </span>
+            </td>
+            <td>
+              <div class="table-actions">
+                <a href="{% url 'admin_user_edit' adm.id %}" class="btn-action" id="edit-admin-{{ adm.id }}">Edit</a>
+                {% if adm.id != user.id %}
+                <button
+                  type="button"
+                  class="btn-action btn-action-danger"
+                  data-confirm-delete
+                  data-delete-url="{% url 'admin_user_delete' adm.id %}"
+                  data-item-name="{{ adm.get_full_name|default:adm.username }}"
+                  data-entity-type="administrator"
+                  id="del-admin-{{ adm.id }}"
+                >Delete</button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div style="text-align: center; padding: 2.25rem 1rem; border: 1px dashed var(--color-border-dark); border-radius: var(--radius-md); background: #FAFAFA;">
+      <p style="font-weight: 600; color: var(--text-primary);">No administrator accounts matched your search.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
